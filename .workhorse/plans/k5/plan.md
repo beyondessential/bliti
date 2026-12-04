@@ -20,6 +20,9 @@
 - [ ] Replace snow in `channel/noise.rs` with the three-message hybrid handshake; drop the KEM key digest payload, and compute the fingerprint from the received static key and the digest of the received encapsulation key
 - [ ] Provisioning mode: generate an ML-KEM-768 key pair at random at each start alongside the X25519 static key (PRV)
 - [ ] Drive the third message in the browser client and the device; hellos follow the handshake's completion
+- [ ] Clients (browser and provisioning) treat the channel as open, and the device as authenticated, only once the device's first transport message decrypts; the connecting state lasts until then
+- [ ] Empty prologue; fail a handshake message that isn't exactly 1232, 3568 or 1120 bytes; the device ends the connection of a client whose handshake fails
 - [ ] Pin a full handshake transcript with fixed randomness as a known-answer test
-- [ ] Tests: wrong fingerprint fails before the third message; a client without the pre-shared key fails at the first message with no KEM work on the device; a tampered third message fails the handshake on the device
+- [ ] Tests: wrong fingerprint fails before the third message; a client without the pre-shared key fails at the first message with no KEM work on the device; a tampered third message fails the handshake on the device; a client whose handshake completes against a second message forged with the device's X25519 private key alone never treats the channel as open
+
 - [ ] Update the doc comments in `key_schedule.rs` and `channel/noise.rs` that describe the digest travelling in the handshake
