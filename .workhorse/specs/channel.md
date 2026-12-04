@@ -60,7 +60,8 @@ The tokens MUST be processed as Noise revision 34 processes them, except for the
 
 | token | the sender | the receiver |
 | --- | --- | --- |
-| `e` | generates an X25519 and an ML-KEM-768 key pair, and writes the X25519 public key and then the encapsulation key, calling `MixHash` on each, and under a PSK pattern `MixKey` on each, in that order | reads the two in the same order and processes them the same way |
+| `e` | generates an X25519 and an ML-KEM-768 key pair, writes the X25519 public key and then the encapsulation key, and calls `MixHash` then `MixKey` on the X25519 public key, then `MixHash` then `MixKey` on the encapsulation key | reads the two in the same order and processes them the same way |
+
 | `s` | writes its X25519 public key and then its encapsulation key, each through `EncryptAndHash` | reads and decrypts the two in the same order |
 | `ekem` | encapsulates to the receiver's ephemeral encapsulation key, writes the ciphertext unencrypted, and calls `MixHash` on the ciphertext and then `MixKey` on the shared secret | reads the ciphertext, decapsulates it with its ephemeral key, and processes both the same way |
 | `skem` | encapsulates to the receiver's static encapsulation key, writes the ciphertext through `EncryptAndHash`, and calls `MixKeyAndHash` on the shared secret | reads and decrypts the ciphertext, decapsulates it with its static key, and processes the shared secret the same way |
