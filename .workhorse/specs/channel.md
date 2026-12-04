@@ -19,20 +19,25 @@ Once a client has matched a device by its [advertised handle](overview.md#advert
 
 ## Authentication
 
-Client and device MUST run a Noise `NXpsk0` handshake, as specified in [The Noise Protocol Framework](https://noiseprotocol.org/noise.html) revision 34, with the client as initiator and the device as responder.
+Client and device MUST run the hybrid handshake below, built on [The Noise Protocol Framework](https://noiseprotocol.org/noise.html) revision 34 and the KEM tokens of [Post-Quantum Noise](https://doi.org/10.1145/3548606.3560577), with the client as initiator and the device as responder:
 
-The Noise protocol name MUST be `Noise_NXpsk0_25519_ChaChaPoly_BLAKE2s`.
+```text
+-> psk, e
+<- ekem, e, ee, s, es
+-> skem
+```
 
-The responder's static key MUST be the device static key of [KEY](key-schedule.md), which the device holds and sends in the handshake.
+The Noise protocol name MUST be `Noise_hybridNXpsk0_25519+MLKEM768_ChaChaPoly_BLAKE2s`.
 
-The pre-shared key MUST be the pre-shared key of [KEY](key-schedule.md), at PSK position zero.
+The device's static keys MUST be the device static key and the device KEM key of [KEY](key-schedule.md), which the device holds and sends in the handshake.
 
-The first message MUST carry an empty payload.
-The second message MUST carry the KEM key digest of [KEY](key-schedule.md) as its payload, 32 bytes.
+The pre-shared key MUST be the pre-shared key of [KEY](key-schedule.md).
 
-A device in [provisioning mode](overview.md#provisioning-mode) takes its static key and the payload of the second message from [PRV](provisioning/overview.md), and its pre-shared key from the provisioning token.
+Every message MUST carry an empty payload.
 
-Having read the second message, a client holding a QR code MUST compute the key fingerprint of [KEY](key-schedule.md) from the static key and the digest the device sent, and MUST compare it against the key fingerprint in the QR code.
+A device in [provisioning mode](overview.md#provisioning-mode) takes its static keys from [PRV](provisioning/overview.md), and its pre-shared key from the provisioning token.
+
+Having read the second message, a client holding a QR code MUST compute the key fingerprint of [KEY](key-schedule.md) from the static key and the KEM key the device sent, and MUST compare it against the key fingerprint in the QR code.
 Where the two differ, the client MUST fail the handshake, and MUST NOT send anything further.
 The client MUST report that failure as it reports any other failed handshake.
 
@@ -41,9 +46,28 @@ The handshake gives the session forward secrecy.
 The security properties this upholds, and their limits, are specified in [SEC](security.md).
 
 > [!NOTE]
-> The two credentials authenticate different things. The static key proves the device holds something derived from its own board ID, which nothing in the QR code yields. The pre-shared key proves the client read that device's code.
-> With the pre-shared key at position zero, a client without it fails at the first message, so the device runs no Diffie-Hellman for it and never sends it the static key.
-> The static key and the digest travel encrypted, so a listener without the pre-shared key sees neither.
+> The two credentials authenticate different things. The device's keys prove it holds something derived from its own board ID, which nothing in the QR code yields. The pre-shared key proves the client read that device's code.
+> With the pre-shared key at position zero, a client without it fails at the first message, so the device runs no key exchange for it and never sends it its keys.
+> The device's keys travel encrypted, so a listener without the pre-shared key sees neither.
+
+### Hybrid tokens
+
+Each Diffie-Hellman MUST be X25519, and each KEM MUST be ML-KEM-768, the ephemeral and the static alike.
+
+The tokens MUST be processed as Noise revision 34 processes them, except for these:
+
+| token | the sender | the receiver |
+| --- | --- | --- |
+| `e` | generates an X25519 and an ML-KEM-768 key pair, and writes the X25519 public key and then the encapsulation key, calling `MixHash` on each, and under a PSK pattern `MixKey` on each, in that order | reads the two in the same order and processes them the same way |
+| `s` | writes its X25519 public key and then its encapsulation key, each through `EncryptAndHash` | reads and decrypts the two in the same order |
+| `ekem` | encapsulates to the receiver's ephemeral encapsulation key, writes the ciphertext unencrypted, and calls `MixHash` on the ciphertext and then `MixKey` on the shared secret | reads the ciphertext, decapsulates it with its ephemeral key, and processes both the same way |
+| `skem` | encapsulates to the receiver's static encapsulation key, writes the ciphertext through `EncryptAndHash`, and calls `MixKeyAndHash` on the shared secret | reads and decrypts the ciphertext, decapsulates it with its static key, and processes the shared secret the same way |
+
+Each end MUST fail the handshake on an encapsulation key that fails the input checks of [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final).
+
+> [!NOTE]
+> Every X25519 and every ML-KEM shared secret feeds the same chaining key, so the session keys stay secret while either exchange holds.
+> The device's KEM key is only proven once it decapsulates the third message, which is why no message carries a payload a client would act on: the first application data the device sends is the proof.
 
 ## Send rate
 

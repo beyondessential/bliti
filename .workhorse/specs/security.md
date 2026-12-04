@@ -8,7 +8,7 @@ The [presence token](overview.md#presence-token) is the only credential in the s
 
 ## What is guaranteed
 
-The guarantees below hold against an adversary without a cryptographically relevant quantum computer; what such an adversary gains is specified in [A quantum computer reaches what the token protects](#a-quantum-computer-reaches-what-the-token-protects).
+The guarantees below hold against an adversary who can break X25519 or ML-KEM-768, by whatever means, but not both; what an adversary who can break both gains is specified in [Breaking both key exchanges reaches what the token protects](#breaking-both-key-exchanges-reaches-what-the-token-protects).
 
 ### An operator can pick out their device
 
@@ -51,7 +51,7 @@ Upheld by the handle derivation of [KEY](key-schedule.md), which yields nothing 
 
 Someone holding a device's QR code, or a photograph of one, cannot complete a handshake as that device.
 
-Upheld by the device static key of [KEY](key-schedule.md), whose private half descends from the board ID and appears in no QR code, by the key fingerprint, which no other key can be found to match, and by the handshake of [CHN](channel.md), which authenticates the device's key against the fingerprint.
+Upheld by the device static key and device KEM key of [KEY](key-schedule.md), whose private halves descend from the board ID and appear in no QR code, by the key fingerprint, which commits to both and which no other pair of keys can be found to match, and by the handshake of [CHN](channel.md), which authenticates the device by both keys against the fingerprint.
 
 ### Compromising one device tells nothing about another
 
@@ -114,12 +114,12 @@ Tamanu may be unavailable, wholly or in part, while it restarts.
 
 ### The board ID yields everything
 
-Anyone who learns a device's board ID can derive that device's root, and so both its presence token and its device static key.
+Anyone who learns a device's board ID can derive that device's root, and so its presence token, its device static key and its device KEM key.
 
 Any software on a device can read its board ID, so anyone who has had access to a device can obtain it.
 
 > [!NOTE]
-> Physical access therefore still permits impersonation. The static key only closes the path that needs no access at all.
+> Physical access therefore still permits impersonation. The device's keys only close the path that needs no access at all.
 
 ### A device's presence is not hidden
 
@@ -136,16 +136,15 @@ The handle reveals nothing about the presence token, and holding it opens nothin
 > [!NOTE]
 > A handle that changes would stop an observer following a device, and would equally stop a browser's chooser from being narrowed to the one device whose QR code was read, because the chooser can only filter on a name known before it opens. Picking out the device outweighs hiding it.
 
-### A quantum computer reaches what the token protects
+### Breaking both key exchanges reaches what the token protects
 
-The handshake of [CHN](channel.md) rests on X25519, which an adversary with a cryptographically relevant quantum computer can break.
+The handshake of [CHN](channel.md) rests on X25519 and ML-KEM-768 together.
 
-Such an adversary who does not hold the presence token gains nothing from it: the pre-shared key enters every session key, and the token is out of reach of a quantum search.
+An adversary who can break both, whether by a cryptographically relevant quantum computer, by a classical attack, or through a flaw in an implementation, gains nothing from it without the presence token: the pre-shared key enters every session key, and the token is out of reach of any search, quantum or not.
 
-Such an adversary who holds the presence token, as a photograph of the code gives, can decrypt a session recorded before or after obtaining it, and can recover the device static private key from the key the device sends and complete a handshake as that device.
+Such an adversary who holds the presence token, as a photograph of the code gives, can decrypt a session recorded before or after obtaining it, and can recover the device's private keys from the keys the device sends and complete a handshake as that device.
 
-> [!NOTE]
-> The key fingerprint also commits to a post-quantum key, as [KEY](key-schedule.md) specifies, so a protocol version whose handshake authenticates the device by that key closes both, for every QR code already printed, as [VER](version.md) allows.
+Such an adversary can also decrypt any provisioning session it records, because every client holds the provisioning token.
 
 ### A board ID can be searched for
 
@@ -175,6 +174,6 @@ An observer learns nothing of a message's content, and something of how much of 
 
 ### What a handshake proves
 
-A handshake proves that the device holds a static key derived from its own board ID, and that the client holds that device's presence token.
+A handshake proves that the device holds a static key and a KEM key derived from its own board ID, and that the client holds that device's presence token.
 
 A board ID is not verified directly and cannot be, because it is absent from the QR payload and the derivation does not run backwards.
