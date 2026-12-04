@@ -58,6 +58,7 @@ Each Diffie-Hellman MUST be X25519, and each KEM MUST be ML-KEM-768, the ephemer
 
 The tokens MUST be processed as Noise revision 34 processes them, except for these:
 
+
 | token | the sender | the receiver |
 | --- | --- | --- |
 | `e` | generates an X25519 and an ML-KEM-768 key pair, writes the X25519 public key and then the encapsulation key, and calls `MixHash` then `MixKey` on the X25519 public key, then `MixHash` then `MixKey` on the encapsulation key | reads the two in the same order and processes them the same way |
@@ -66,7 +67,10 @@ The tokens MUST be processed as Noise revision 34 processes them, except for the
 | `ekem` | encapsulates to the receiver's ephemeral encapsulation key, writes the ciphertext unencrypted, and calls `MixHash` on the ciphertext and then `MixKey` on the shared secret | reads the ciphertext, decapsulates it with its ephemeral key, and processes both the same way |
 | `skem` | encapsulates to the receiver's static encapsulation key, writes the ciphertext through `EncryptAndHash`, and calls `MixKeyAndHash` on the shared secret | reads and decrypts the ciphertext, decapsulates it with its static key, and processes the shared secret the same way |
 
+`MixKey` and `MixKeyAndHash` MUST accept input key material of any length, and MUST pass an encapsulation key to `HKDF` whole.
+
 Each end MUST fail the handshake on an encapsulation key that fails the input checks of [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final).
+
 
 > [!NOTE]
 > Every X25519 and every ML-KEM shared secret feeds the same chaining key, so the session keys stay secret while either exchange holds.
