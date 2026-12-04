@@ -15,6 +15,7 @@ Once a client has matched a device by its [advertised handle](overview.md#advert
 | write, write without response | The two ATT operations by which a client sends a characteristic value. The device acknowledges a write; it does not acknowledge a write without response. |
 | ATT_MTU | The largest ATT protocol data unit the two ends have negotiated for a connection. The payload of one operation is three bytes smaller. |
 | pairing, bonding | The Security Manager procedures that encrypt a link and store keys for reconnecting to the same peer later. |
+| KEM, encapsulation key, decapsulation key, ciphertext | A key-encapsulation mechanism, and the public key, the private key and the encapsulated output of one, as [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) defines them for ML-KEM. |
 | peripheral, central | The GAP roles: a peripheral advertises and accepts connections, a central scans and initiates them. These are separate from the GATT server and client roles. |
 
 ## Authentication
@@ -38,7 +39,7 @@ Each of the three handshake messages MUST carry an empty payload.
 
 A device in [provisioning mode](overview.md#provisioning-mode) takes its static keys from [PRV](provisioning/overview.md), and its pre-shared key from the provisioning token.
 
-Having read the second message, a client holding a QR code MUST compute the key fingerprint of [KEY](key-schedule.md) from the static key and the KEM key the device sent, and MUST compare it against the key fingerprint in the QR code.
+Having read the second message, a client holding a QR code MUST compute the key fingerprint of [KEY](key-schedule.md) from the X25519 public key and the encapsulation key the device sent in `s`, and MUST compare it against the key fingerprint in the QR code.
 Where the two differ, the client MUST fail the handshake, and MUST NOT send anything further.
 The client MUST report that failure as it reports any other failed handshake.
 
@@ -68,8 +69,9 @@ The tokens MUST be processed as Noise revision 34 processes them, except for the
 | `e` | generates an X25519 and an ML-KEM-768 key pair, writes the X25519 public key and then the encapsulation key, and calls `MixHash` then `MixKey` on the X25519 public key, then `MixHash` then `MixKey` on the encapsulation key | reads the two in the same order and processes them the same way |
 
 | `s` | writes its X25519 public key and then its encapsulation key, each through `EncryptAndHash` | reads and decrypts the two in the same order |
-| `ekem` | encapsulates to the receiver's ephemeral encapsulation key, writes the ciphertext unencrypted, and calls `MixHash` on the ciphertext and then `MixKey` on the shared secret | reads the ciphertext, decapsulates it with its ephemeral key, and processes both the same way |
-| `skem` | encapsulates to the receiver's static encapsulation key, writes the ciphertext through `EncryptAndHash`, and calls `MixKeyAndHash` on the shared secret | reads and decrypts the ciphertext, decapsulates it with its static key, and processes the shared secret the same way |
+| `ekem` | encapsulates to the receiver's ephemeral encapsulation key, writes the ciphertext unencrypted, and calls `MixHash` on the ciphertext and then `MixKey` on the shared secret | reads the ciphertext, decapsulates it with its ephemeral decapsulation key, and processes both the same way |
+| `skem` | encapsulates to the receiver's static encapsulation key, writes the ciphertext through `EncryptAndHash`, and calls `MixKeyAndHash` on the shared secret | reads and decrypts the ciphertext, decapsulates it with its static decapsulation key,
+ and processes the shared secret the same way |
 
 An X25519 public key MUST be written in its 32-byte encoding of [RFC 7748](https://www.rfc-editor.org/rfc/rfc7748), and an ML-KEM-768 encapsulation key and ciphertext in their 1184-byte and 1088-byte encodings of [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final).
 The three handshake messages are therefore 1232, 3568 and 1120 bytes, and a receiver MUST fail the handshake on a handshake message of any other length.
