@@ -8,7 +8,7 @@
 use crate::{
 	advertisement::{AD_HEADER, ADVERTISING_BUDGET},
 	key_schedule::{
-		DEVICE_KEY_LEN, DeviceKeys, DeviceStaticKey, KEM_KEY_DIGEST_LEN, KemKeyDigest,
+		DEVICE_KEY_LEN, DeviceKemKey, DeviceKeys, DeviceStaticKey, KEM_SEED_LEN,
 		PRESENCE_TOKEN_LEN, PreSharedKey, PresenceToken,
 	},
 	qr::SUFFIX_LEN,
@@ -49,12 +49,13 @@ pub fn pre_shared_key() -> PreSharedKey {
 impl DeviceKeys {
 	/// The keys a device in provisioning mode brings to the handshake (PRV, "The provisioning token").
 	///
-	/// `static_key` and `kem_key_digest` are bytes the device generated at random when it started; the
-	/// static key is clamped as RFC 7748 requires. Nothing here descends from a board ID, so no
-	/// client can check it against a key fingerprint and none does.
+	/// `static_key` and `kem_seed` are bytes the device generated at random when it started; the
+	/// static key is clamped as RFC 7748 requires, and the KEM key is the one FIPS 203 generates from
+	/// the seed. Nothing here descends from a board ID, so no client can check either against a key
+	/// fingerprint and none does.
 	pub fn provisioning(
 		mut static_key: [u8; DEVICE_KEY_LEN],
-		kem_key_digest: [u8; KEM_KEY_DIGEST_LEN],
+		kem_seed: [u8; KEM_SEED_LEN],
 	) -> Self {
 		static_key[0] &= 0b1111_1000;
 		static_key[31] &= 0b0111_1111;
@@ -63,7 +64,8 @@ impl DeviceKeys {
 			presence_token: token(),
 			pre_shared_key: pre_shared_key(),
 			static_key: DeviceStaticKey::from_clamped(static_key),
-			kem_key_digest: KemKeyDigest::from_bytes(kem_key_digest),
+			kem_key: DeviceKemKey::from_seed(kem_seed.into()),
+
 		}
 	}
 }
