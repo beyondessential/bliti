@@ -27,7 +27,8 @@ Client and device MUST run the hybrid handshake below, built on [The Noise Proto
 -> skem
 ```
 
-The Noise protocol name MUST be `Noise_hybridNXpsk0_25519+MLKEM768_ChaChaPoly_BLAKE2s`.
+The Noise protocol name MUST be `Noise_hybridNXpsk0_25519+MLKEM768_ChaChaPoly_BLAKE2s`, and the prologue MUST be empty.
+
 
 The device's static keys MUST be the device static key and the device KEM key of [KEY](key-schedule.md), which the device holds and sends in the handshake.
 
