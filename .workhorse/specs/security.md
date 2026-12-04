@@ -49,9 +49,9 @@ Upheld by the handle derivation of [KEY](key-schedule.md), which yields nothing 
 
 ### A photograph does not permit impersonation
 
-Someone holding a device's QR code, or a photograph of one, cannot complete a handshake as that device.
+Someone holding a device's QR code, or a photograph of one, cannot open a channel as that device.
 
-Upheld by the device static key and device KEM key of [KEY](key-schedule.md), whose private halves descend from the board ID and appear in no QR code, by the key fingerprint, which commits to both and which no other pair of keys can be found to match, and by the handshake of [CHN](channel.md), which authenticates the device by both keys against the fingerprint.
+Upheld by the device static key and device KEM key of [KEY](key-schedule.md), whose private halves descend from the board ID and appear in no QR code, by the key fingerprint, which commits to both and which no other pair of keys can be found to match, by the handshake of [CHN](channel.md), which checks both keys against the fingerprint, and by a client treating a channel as open only once a message from the device proves it holds both.
 
 ### Compromising one device tells nothing about another
 
@@ -174,6 +174,7 @@ An observer learns nothing of a message's content, and something of how much of 
 
 ### What a handshake proves
 
-A handshake proves that the device holds a static key and a KEM key derived from its own board ID, and that the client holds that device's presence token.
+A handshake, together with the first transport message the device sends, proves that the device holds a static key and a KEM key derived from its own board ID, and that the client holds that device's presence token.
+
 
 A board ID is not verified directly and cannot be, because it is absent from the QR payload and the derivation does not run backwards.

@@ -41,6 +41,8 @@ Having read the second message, a client holding a QR code MUST compute the key 
 Where the two differ, the client MUST fail the handshake, and MUST NOT send anything further.
 The client MUST report that failure as it reports any other failed handshake.
 
+A client MUST treat its channel as open, and the device as authenticated, only once it has decrypted a transport message from the device.
+
 The handshake gives the session forward secrecy.
 
 The security properties this upholds, and their limits, are specified in [SEC](security.md).
@@ -67,7 +69,7 @@ Each end MUST fail the handshake on an encapsulation key that fails the input ch
 
 > [!NOTE]
 > Every X25519 and every ML-KEM shared secret feeds the same chaining key, so the session keys stay secret while either exchange holds.
-> The device's KEM key is only proven once it decapsulates the third message, which is why no message carries a payload a client would act on: the first application data the device sends is the proof.
+> Only the device can decapsulate the third message, but nothing it sends in the handshake depends on that, so a client's handshake can complete against someone who has broken X25519 and cannot derive the session keys. The device's first transport message, its hello under [MSG](messages.md), is the first that proves its KEM key, which is why no handshake message carries a payload a client would act on.
 
 ## Send rate
 
@@ -97,7 +99,8 @@ The device MUST accept both a write with response and a write without response o
 The device MUST offer eight device transmit characteristics, the slots, each UUID ending in its slot number.
 A read of the slot allocation characteristic MUST answer three bytes, the number of the slot given to the reading client, then the ATT_MTU the device has negotiated with that client as two bytes, big-endian, or an empty value where no slot is free.
 A client MUST read the slot allocation characteristic before subscribing, and MUST subscribe only to the slot it was given.
-Subscribing to its slot opens a client's channel.
+Subscribing to its slot starts a client's channel.
+
 
 Each direction is a stream of bytes.
 The sender MUST chunk it into writes or notifications whose payload is at most the negotiated ATT_MTU less the three-byte ATT header.
