@@ -141,7 +141,8 @@ The handle reveals nothing about the presence token, and holding it opens nothin
 
 The handshake of [CHN](channel.md) rests on X25519 and ML-KEM-768 together.
 
-An adversary who can break both, whether by a cryptographically relevant quantum computer, by a classical attack, or through a flaw in an implementation, gains nothing from it without the presence token: the pre-shared key enters every session key, and the token is out of reach of any search, quantum or not.
+An adversary who can break both, whether by a cryptographically relevant quantum computer, by a classical attack, or through a flaw in an implementation, gains nothing from it without the presence token: the pre-shared key enters every session key, and the token is out of reach of any search, quantum or not, other than a search for the board ID as [A board ID can be searched for](#a-board-id-can-be-searched-for) specifies.
+
 
 Such an adversary who holds the presence token, as a photograph of the code gives, can decrypt a session recorded before or after obtaining it, and can recover the device's private keys from the keys the device sends and complete a handshake as that device.
 
