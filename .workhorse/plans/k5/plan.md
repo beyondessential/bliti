@@ -12,17 +12,57 @@
 - The version marker stays 1 and the payload version is unchanged, under the pre-release rule in AGENTS.md.
 - Handshake size grows to about 5.8 KB across three messages (1232, 3568 and 1120 bytes), each well under the 65535-byte frame.
   The device's `e` carries an ephemeral encapsulation key nothing encapsulates to, 1184 bytes, because a hybrid `e` always carries both keys; dropping it would mean a pattern of our own.
+- The open-on-proof rule of CHN lives in `connect_initiator` and `connect_initiator_unauthenticated` (`channel/stream.rs`): after sending the third message they read and decrypt the device's first transport message and seed the `NoiseStream`'s `read_plain` buffer with its plaintext, so nothing above them sees a channel until the device has proven its KEM key.
+  The web `Channel::connect` and the CLI's `connect` already resolve only once those return, so WEB's and PWEB's "connecting" lasts until the proof without further change.
+  This relies on the device sending without being prompted, which MSG's hello already requires of it.
+- The device must now hold its KEM key, not just its digest: `DeviceKeys.kem_key_digest` becomes the device KEM key, kept as its 64-byte seed so `DeviceKeys` stays `Clone` and `Eq`, with `digest()` and the encapsulation key derived from it.
+- clatter checks its classic patterns against snow's and cacophony's vectors but has none for hybrid patterns, so bliti's own pinned transcript is the only check on the wire bytes.
+- `ml-kem`'s `EncapsulationKey::new`, which clatter calls before encapsulating, rejects a key that fails validation on decode; a test with a non-canonical key confirms that is the FIPS 203 modulus check.
+- A failed session already ends the client's connection on the normal device (`device/sessions.rs`); the provisioning daemon needs checking.
 
 ## Checklist
 
-- [ ] Confirm clatter builds for `wasm32-unknown-unknown` with `default-features = false` and only the primitives the pattern uses (`use-chacha20poly1305`, `use-blake2`, `use-25519`, `use-rust-crypto-ml-kem`, `getrandom`), and that `ml-kem`, `x25519-dalek` and `curve25519-dalek` dedupe with bliti-core's own; compare the browser bundle against snow's
-- [ ] Confirm `ml-kem` 0.3 applies the FIPS 203 encapsulation key checks on decode, or check explicitly, so a bad key fails the handshake (CHN)
-- [ ] Replace snow in `channel/noise.rs` with the three-message hybrid handshake; drop the KEM key digest payload, and compute the fingerprint from the received static key and the digest of the received encapsulation key
-- [ ] Provisioning mode: generate an ML-KEM-768 key pair at random at each start alongside the X25519 static key (PRV)
-- [ ] Drive the third message in the browser client and the device; hellos follow the handshake's completion
-- [ ] Clients (browser and provisioning) treat the channel as open, and the device as authenticated, only once the device's first transport message decrypts; the connecting state lasts until then
-- [ ] Empty prologue; fail a handshake message that isn't exactly 1232, 3568 or 1120 bytes; the device ends the connection of a client whose handshake fails
-- [ ] Pin a full handshake transcript with fixed randomness as a known-answer test
-- [ ] Tests: wrong fingerprint fails before the third message; a client without the pre-shared key fails at the first message with no KEM work on the device; a tampered third message fails the handshake on the device; a client whose handshake completes against a second message forged with the device's X25519 private key alone never treats the channel as open
+### Dependencies
 
-- [ ] Update the doc comments in `key_schedule.rs` and `channel/noise.rs` that describe the digest travelling in the handshake
+- [ ] Replace `snow` with `clatter` in `crates/bliti-core/Cargo.toml`: `default-features = false`, with `alloc`, `getrandom`, `use-25519`, `use-rust-crypto-ml-kem`, `use-chacha20poly1305` and `use-blake2` (exact x.y.z via `cargo add`); rewrite the comment above it
+- [ ] Check `cargo tree -d` for duplicate `ml-kem`, `x25519-dalek`/`curve25519-dalek`, `rand_core` and `getrandom` versions against bliti-core's own, and align them
+- [ ] `just build`, then compare the browser bundle's compressed size against main's
+
+### Keys (`key_schedule.rs`, `provisioning.rs`)
+
+- [ ] `DeviceKemKey` holds its seed; add `Clone`/`Eq`, and an accessor giving clatter its key pair (encapsulation key as public, seed as secret)
+- [ ] `DeviceKeys.kem_key_digest` → `kem_key: DeviceKemKey`; `fingerprint()` takes the digest from it; update `Root::device_keys` and every construction site
+- [ ] `DeviceKeys::provisioning` takes a random 64-byte KEM seed in place of random digest bytes; `provision/daemon.rs` passes one
+- [ ] Rewrite the `DeviceKemKey` doc comment, which says nothing is encapsulated to the key yet, and the `KemKeyDigest` and `DevicePublicKey` comments that say they travel in the handshake
+
+### Handshake (`channel/noise.rs`)
+
+- [ ] Build `HybridHandshake<X25519, MlKem768, MlKem768, ChaChaPoly, Blake2s>` from `noise_hybrid_nx().add_psks(&[0], "hybridNXpsk0")` with an empty prologue; push the pre-shared key
+- [ ] `NOISE_PARAMS` becomes `Noise_hybridNXpsk0_25519+MLKEM768_ChaChaPoly_BLAKE2s`, asserted equal to clatter's `get_name()`
+- [ ] Responder takes the device static key and the device KEM key; initiator takes the fingerprint or none
+- [ ] Every handshake message carries an empty payload; a received one that carries a payload fails
+- [ ] Check each received handshake message's length against 1232, 3568 or 1120 before handing it to clatter
+- [ ] On reading the second message, compute the fingerprint from `get_remote_static()`'s X25519 key and the digest of its encapsulation key; mismatch fails before the third message is written
+- [ ] `Transport` wraps clatter's transport state; keep `MAX_PLAINTEXT` and the per-message tag
+- [ ] Rewrite the module and type doc comments for three messages and the KEM authentication, with `// spec: CHN` where the rules live
+
+### Driving it (`channel/stream.rs`, device and clients)
+
+- [ ] `initiate`: write message 1, read 2, write 3, then read and decrypt the device's first transport message into the new `NoiseStream`'s read buffer before returning
+- [ ] `accept_responder`: read 1, write 2, read 3
+- [ ] Rewrite the doc comments that say the handshake reads exactly two framed messages
+- [ ] Confirm the normal and provisioning device conversations both send their hello without waiting on the client, or the client would wait forever on the proof
+- [ ] Provisioning daemon: end the connection of a client whose session fails at the handshake, as `device/sessions.rs` already does
+
+### Tests
+
+- [ ] `channel/noise/tests.rs`: replace the `NXpsk0` name assertion; carry over the fingerprint mismatch tests (static key, KEM key) to the new shape
+- [ ] Known-answer test: a full handshake under fixed randomness (clatter's `HybridHandshakeCore` with a seeded RNG) pinned to its three message bytes and the first transport message
+- [ ] A client without the pre-shared key fails at the first message, and the device writes nothing
+- [ ] A tampered third message fails the handshake on the device
+- [ ] A forged second message built with the device's X25519 private key and its public KEM key, but not its KEM private key, lets the client's handshake finish yet `connect_initiator` never returns a stream
+- [ ] A handshake message of the wrong length fails; a non-canonical encapsulation key in the second message fails the client before it encapsulates
+- [ ] `channel/stream.rs` and `provisioning/tests.rs` round trips: the responder side sends a transport message so the initiator returns
+- [ ] Run the touched crates' tests; the Playwright specs stand in a fake client at the message layer and never run the handshake, so none is touched by this
+- [ ] On the prototype device, connect from the browser client and from the provisioning client, and confirm both reach the Status screen and a provisioning stream respectively
+
