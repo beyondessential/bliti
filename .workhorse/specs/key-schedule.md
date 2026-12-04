@@ -83,7 +83,8 @@ The key fingerprint MUST be the first 18 bytes of the key derivation, under the 
 > [!NOTE]
 > The static key and the KEM key descend from the root, so one argon2id derivation per candidate board ID gates any search for either, and the fingerprint offers no shorter path to the board ID than the keys would.
 > Deriving them through the root rather than cheaply from the board ID keeps that cost on the path. Were it cheap, someone holding a QR code could search the board ID space against the fingerprint in it and bypass the memory-hard step entirely, which [SEC](security.md) relies on being impossible.
-> A holder of the QR code has the presence token, but the token does not invert to the root, so it does not yield the static key.
+> A holder of the QR code has the presence token, but the token does not invert to the root, so it yields neither the static key nor the KEM key.
+
 > Eighteen bytes puts a key matching a given fingerprint out of reach, and makes the payload of [QR](qr-code.md) a whole number of base32 groups.
 
 ## Advertised handle
