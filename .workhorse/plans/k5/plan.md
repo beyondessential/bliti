@@ -1,6 +1,23 @@
 # Hybrid post-quantum channel handshake
 
+## Parked until 2026-12-12
+
+Implementation stopped at the first step: the library choice below needs re-evaluating.
+
+- clatter 3.0, which the notes below assume (`ml-kem` 0.3, `x25519-dalek` 3), exists only on clatter's main branch. The released 2.3.0 has the same hybrid handshake code, but its bundled X25519 and ML-KEM use `x25519-dalek` 2 and `ml-kem` 0.2.
+- clatter is a single-maintainer, unaudited project. Its 3.0.0 milestone waits on handshake builders (#21), `rand` 0.10 (#22, merged but open) and #27, which drops the unused responder KEM key from hybrid patterns and so changes their wire bytes (PR #28, open since June). The maintainer said in late August a resolution was weeks away; there has been no push since 2026-08-30.
+- snow is audited and more widely maintained, but has no ML-KEM: its only KEM support is the HFS extension over pre-standard Kyber-1024, which carries no static KEM key.
+- Commit `ac867a0d` holds a half-done start that does not build: clatter 2.3.0 added to `bliti-core` without its bundled X25519 and ML-KEM, `DeviceKemKey` holding its seed, and `DeviceKeys::provisioning` taking a random KEM seed. The two key changes stand under any choice; the clatter dependency does not.
+
+To weigh on resuming:
+
+- clatter's state: whether 3.0 has shipped, and whether #27 landed and in what form.
+- clatter 2.3.0 with its bundled crypto (a second `ml-kem` in the bundle), or with `Dh`/`Kem` implementations over bliti's own `curve25519-dalek` 5 and `ml-kem` 0.3 (about 60 lines of adapter, and `ml-kem`'s `hazmat` deterministic encapsulate fed fresh randomness).
+- snow for the X25519 half with the KEM exchanges and their mixing done by bliti, against a library bliti does not control.
+- Whether the spec takes #28's shape, with the device's `e` carrying only X25519 after `ekem`.
+
 ## Tech design
+
 
 - The handshake moves from snow to clatter, which implements the KEM tokens of Post-Quantum Noise and a hybrid handshake mixing DH and KEM results into one symmetric state.
   The pattern is `noise_hybrid_nx().add_psks(&[0], "hybridNXpsk0")`; clatter ships only a `psk2` variant ready-made.
