@@ -33,7 +33,7 @@ The device's static keys MUST be the device static key and the device KEM key of
 
 The pre-shared key MUST be the pre-shared key of [KEY](key-schedule.md).
 
-Every message MUST carry an empty payload.
+Each of the three handshake messages MUST carry an empty payload.
 
 A device in [provisioning mode](overview.md#provisioning-mode) takes its static keys from [PRV](provisioning/overview.md), and its pre-shared key from the provisioning token.
 
@@ -67,7 +67,11 @@ The tokens MUST be processed as Noise revision 34 processes them, except for the
 | `ekem` | encapsulates to the receiver's ephemeral encapsulation key, writes the ciphertext unencrypted, and calls `MixHash` on the ciphertext and then `MixKey` on the shared secret | reads the ciphertext, decapsulates it with its ephemeral key, and processes both the same way |
 | `skem` | encapsulates to the receiver's static encapsulation key, writes the ciphertext through `EncryptAndHash`, and calls `MixKeyAndHash` on the shared secret | reads and decrypts the ciphertext, decapsulates it with its static key, and processes the shared secret the same way |
 
-`MixKey` and `MixKeyAndHash` MUST accept input key material of any length, and MUST pass an encapsulation key to `HKDF` whole.
+An X25519 public key MUST be written in its 32-byte encoding of [RFC 7748](https://www.rfc-editor.org/rfc/rfc7748), and an ML-KEM-768 encapsulation key and ciphertext in their 1184-byte and 1088-byte encodings of [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final).
+The three handshake messages are therefore 1232, 3568 and 1120 bytes, and a receiver MUST fail the handshake on a handshake message of any other length.
+
+`MixKey` and `MixKeyAndHash` MUST accept
+ input key material of any length, and MUST pass an encapsulation key to `HKDF` whole.
 
 Each end MUST fail the handshake on an encapsulation key that fails the input checks of [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final).
 
