@@ -42,6 +42,9 @@ Having read the second message, a client holding a QR code MUST compute the key 
 Where the two differ, the client MUST fail the handshake, and MUST NOT send anything further.
 The client MUST report that failure as it reports any other failed handshake.
 
+A device whose handshake with a client fails MUST end that client's connection.
+
+
 A client MUST treat its channel as open, and the device as authenticated, only once it has decrypted a transport message from the device.
 
 The handshake gives the session forward secrecy.
