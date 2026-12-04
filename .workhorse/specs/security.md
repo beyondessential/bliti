@@ -85,7 +85,8 @@ The payload also crosses the provisioning channel in the result of the step `lab
 
 ### A provisioning device is not authenticated
 
-Any client in range of a device in provisioning mode can open a session with it while it advertises, because every such device uses the provisioning token and sends a key no client checks.
+Any client in range of a device in provisioning mode can open a session with it while it advertises, because every such device uses the provisioning token and sends keys no client checks.
+
 The client that connects first holds the device's one channel, and can ask the device to carry out any step, under [RUN](provisioning/run.md).
 
 A device advertises only after the button on it is pressed, for five minutes at most, and stops at the first connection, as [PRV](provisioning/overview.md) specifies.
