@@ -74,11 +74,13 @@ The three handshake messages are therefore 1232, 3568 and 1120 bytes, and a rece
 `MixKey` and `MixKeyAndHash` MUST accept
  input key material of any length, and MUST pass an encapsulation key to `HKDF` whole.
 
-Each end MUST fail the handshake on an encapsulation key that fails the input checks of [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final).
+Each end MUST fail the handshake on an encapsulation key that fails the input checks of [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final), before encapsulating to it.
 
 
 > [!NOTE]
 > Every X25519 and every ML-KEM shared secret feeds the same chaining key, so the session keys stay secret while either exchange holds.
+> ML-KEM decapsulation does not report a wrong ciphertext: it yields a shared secret the sender does not hold, so the decryption that follows in the same message fails, which for the third message is its empty payload.
+
 > Only the device can decapsulate the third message, but nothing it sends in the handshake depends on that, so a client's handshake can complete against someone who has broken X25519 and cannot derive the session keys. The device's first transport message, its hello under [MSG](messages.md), is the first that proves its KEM key, which is why no handshake message carries a payload a client would act on.
 
 ## Send rate
