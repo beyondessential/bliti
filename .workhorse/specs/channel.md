@@ -130,7 +130,8 @@ The receiver MUST concatenate the chunks in the order they arrive and read messa
 > A browser is told nothing of the ATT_MTU, which is why the device says it in the allocation, read once the link is up and its MTU exchanged.
 
 Within that byte stream, each Noise message, handshake or transport, MUST be prefixed with its length as two bytes, big-endian, giving the number of bytes that follow.
-A Noise message is at most 65535 bytes, including its 16-byte authentication tag.
+A Noise message is at most 65535 bytes, including any authentication tags.
+
 
 > [!NOTE]
 > A two-byte prefix expresses exactly the range a Noise message can occupy, so a receiver cannot be asked to buffer more than the maximum and needs no rule refusing one.
