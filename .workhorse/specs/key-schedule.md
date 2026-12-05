@@ -74,7 +74,7 @@ The device KEM key MUST be the ML-KEM-768 key pair generated from a seed of 64 b
 The KEM key digest MUST be the key derivation of the encapsulation key, in its FIPS 203 encoding, under the context string `bliti device kem key digest`.
 
 > [!NOTE]
-> The key fingerprint commits to the KEM key because the handshake of [CHN](channel.md) authenticates the device by it as well as by the static key.
+> The key fingerprint commits to the KEM key so that a QR code stays valid under any protocol version whose handshake authenticates the device by it, as [VER](version.md) allows. A QR code cannot be changed once it is fixed to an enclosure, and a handshake can.
 > The fingerprint commits to the key FIPS 203 generates from the seed, exactly. Any departure from that generation produces a different fingerprint for every device.
 
 ## Device reserve key
@@ -124,7 +124,7 @@ On start a device MUST read the platform serial and probe which kinds of source 
 - where the strongest kind present is stronger than the cached one, the device MUST report a dead QR code as [BID](board-id.md) requires
 - where the serial differs, the device MUST evaluate the precedence, read the winning source, and derive
 
-A device in [provisioning mode](overview.md#provisioning-mode) takes its presence token, device static key, device KEM key and device reserve key from [PRV](provisioning/overview.md), and derives from its board ID only the suffix of its name.
+A device in [provisioning mode](overview.md#provisioning-mode) takes its presence token, its device static key and the payload of the second handshake message from [PRV](provisioning/overview.md), and derives from its board ID only the suffix of its name.
 
 > [!NOTE]
 > Deriving on the device makes the chain reproducible from the board everywhere, rather than only on machines large enough to run the derivation comfortably.

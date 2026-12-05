@@ -8,7 +8,7 @@ The [presence token](overview.md#presence-token) is the only credential in the s
 
 ## What is guaranteed
 
-The guarantees below hold against an adversary who can break X25519 or ML-KEM-768, by whatever means, but not both; what an adversary who can break both gains is specified in [Breaking both key exchanges reaches what the token protects](#breaking-both-key-exchanges-reaches-what-the-token-protects).
+The guarantees below hold against an adversary without a cryptographically relevant quantum computer; what such an adversary gains is specified in [A quantum computer reaches what the token protects](#a-quantum-computer-reaches-what-the-token-protects).
 
 ### An operator can pick out their device
 
@@ -49,9 +49,9 @@ Upheld by the handle derivation of [KEY](key-schedule.md), which yields nothing 
 
 ### A photograph does not permit impersonation
 
-Someone holding a device's QR code, or a photograph of one, cannot open a channel as that device.
+Someone holding a device's QR code, or a photograph of one, cannot complete a handshake as that device.
 
-Upheld by the device static key and device KEM key of [KEY](key-schedule.md), whose private halves descend from the board ID and appear in no QR code, by the key fingerprint, which commits to both and which no other keys can be found to match, by the handshake of [CHN](channel.md), which checks both keys against the fingerprint, and by a client treating a channel as open only once a message from the device proves it holds both.
+Upheld by the device static key of [KEY](key-schedule.md), whose private half descends from the board ID and appears in no QR code, by the key fingerprint, which no other key can be found to match, and by the handshake of [CHN](channel.md), which authenticates the device's key against the fingerprint.
 
 ### Compromising one device tells nothing about another
 
@@ -85,8 +85,7 @@ The payload also crosses the provisioning channel in the result of the step `lab
 
 ### A provisioning device is not authenticated
 
-Any client in range of a device in provisioning mode can open a session with it while it advertises, because every such device uses the provisioning token and sends keys no client checks.
-
+Any client in range of a device in provisioning mode can open a session with it while it advertises, because every such device uses the provisioning token and sends a key no client checks.
 The client that connects first holds the device's one channel, and can ask the device to carry out any step, under [RUN](provisioning/run.md).
 
 A device advertises only after the button on it is pressed, for five minutes at most, and stops at the first connection, as [PRV](provisioning/overview.md) specifies.
@@ -115,7 +114,7 @@ Tamanu may be unavailable, wholly or in part, while it restarts.
 
 ### The board ID yields everything
 
-Anyone who learns a device's board ID can derive that device's root, and so its presence token, its device static key, its device KEM key and its device reserve key.
+Anyone who learns a device's board ID can derive that device's root, and so its presence token and every one of its device keys.
 
 Any software on a device can read its board ID, so anyone who has had access to a device can obtain it.
 
@@ -137,15 +136,19 @@ The handle reveals nothing about the presence token, and holding it opens nothin
 > [!NOTE]
 > A handle that changes would stop an observer following a device, and would equally stop a browser's chooser from being narrowed to the one device whose QR code was read, because the chooser can only filter on a name known before it opens. Picking out the device outweighs hiding it.
 
-### Breaking both key exchanges reaches what the token protects
+### A quantum computer reaches what the token protects
 
-The handshake of [CHN](channel.md) rests on X25519 and ML-KEM-768 together.
+The handshake of [CHN](channel.md) rests on X25519, which an adversary with a cryptographically relevant quantum computer can break.
 
-An adversary who can break both, whether by a cryptographically relevant quantum computer, by a classical attack, or through a flaw in an implementation, gains nothing from it without the presence token: the pre-shared key enters every session key, and the token is out of reach of any search, quantum or not, other than a search for the board ID as [A board ID can be searched for](#a-board-id-can-be-searched-for) specifies.
+Such an adversary who does not hold the presence token gains nothing from it: the pre-shared key enters every session key, and the token is out of reach of a quantum search, other than a search for the board ID as [A board ID can be searched for](#a-board-id-can-be-searched-for) specifies.
 
-Such an adversary who holds the presence token, as a photograph of the code gives, can decrypt a session recorded before or after obtaining it, and can recover the device's private keys from the keys the device sends and complete a handshake as that device.
+Such an adversary who holds the presence token, as a photograph of the code gives, can decrypt a session recorded before or after obtaining it, and can recover the device static private key from the key the device sends and complete a handshake as that device.
 
 Such an adversary can also decrypt any provisioning session it records, because every client holds the provisioning token.
+
+> [!NOTE]
+> The key fingerprint also commits to a post-quantum key and to a hash-based reserve key, as [KEY](key-schedule.md) specifies, so a protocol version whose handshake authenticates the device by either closes both, for every QR code already printed, as [VER](version.md) allows.
+> No later version protects a session recorded under this one.
 
 ### A board ID can be searched for
 
@@ -175,6 +178,6 @@ An observer learns nothing of a message's content, and something of how much of 
 
 ### What a handshake proves
 
-A handshake, together with the first transport message the device sends, proves that the device holds a static key and a KEM key derived from its own board ID, and that the client holds that device's presence token.
+A handshake proves that the device holds a static key derived from its own board ID, and that the client holds that device's presence token.
 
 A board ID is not verified directly and cannot be, because it is absent from the QR payload and the derivation does not run backwards.

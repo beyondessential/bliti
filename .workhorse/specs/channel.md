@@ -15,72 +15,37 @@ Once a client has matched a device by its [advertised handle](overview.md#advert
 | write, write without response | The two ATT operations by which a client sends a characteristic value. The device acknowledges a write; it does not acknowledge a write without response. |
 | ATT_MTU | The largest ATT protocol data unit the two ends have negotiated for a connection. The payload of one operation is three bytes smaller. |
 | pairing, bonding | The Security Manager procedures that encrypt a link and store keys for reconnecting to the same peer later. |
-| KEM, encapsulation key, decapsulation key, ciphertext | A key-encapsulation mechanism, and the public key, the private key and the encapsulated output of one, as [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) defines them for ML-KEM. |
 | peripheral, central | The GAP roles: a peripheral advertises and accepts connections, a central scans and initiates them. These are separate from the GATT server and client roles. |
 
 ## Authentication
 
-Client and device MUST run the hybrid handshake below, built on [The Noise Protocol Framework](https://noiseprotocol.org/noise.html) revision 34 and the KEM tokens of [Post-Quantum Noise](https://doi.org/10.1145/3548606.3560577), with the client as initiator and the device as responder:
+Client and device MUST run a Noise `NXpsk0` handshake, as specified in [The Noise Protocol Framework](https://noiseprotocol.org/noise.html) revision 34, with the client as initiator and the device as responder.
 
-```text
--> psk, e
-<- ekem, e, ee, s, es
--> skem
-```
+The Noise protocol name MUST be `Noise_NXpsk0_25519_ChaChaPoly_BLAKE2s`.
 
-The Noise protocol name MUST be `Noise_hybridNXpsk0_25519+MLKEM768_ChaChaPoly_BLAKE2s`, and the prologue MUST be empty.
+The responder's static key MUST be the device static key of [KEY](key-schedule.md), which the device holds and sends in the handshake.
 
-The device's static keys MUST be the device static key and the device KEM key of [KEY](key-schedule.md), which the device holds and sends in the handshake.
+The pre-shared key MUST be the pre-shared key of [KEY](key-schedule.md), at PSK position zero.
 
-The pre-shared key MUST be the pre-shared key of [KEY](key-schedule.md).
+The first message MUST carry an empty payload.
+The second message MUST carry as its payload the KEM key digest of [KEY](key-schedule.md), 32 bytes, followed by the device reserve public key of [KEY](key-schedule.md), 32 bytes.
 
-The first and third handshake messages MUST carry an empty payload, and the second MUST carry the device reserve public key of [KEY](key-schedule.md) as its payload.
+A device in [provisioning mode](overview.md#provisioning-mode) takes its static key and the payload of the second message from [PRV](provisioning/overview.md), and its pre-shared key from the provisioning token.
 
-A device in [provisioning mode](overview.md#provisioning-mode) takes its static keys from [PRV](provisioning/overview.md), and its pre-shared key from the provisioning token.
-
-Having read the second message, a client holding a QR code MUST compute the key fingerprint of [KEY](key-schedule.md) from the X25519 public key and the encapsulation key the device sent in `s` and the reserve public key it sent as the payload of that message, and MUST compare it against the key fingerprint in the QR code.
+Having read the second message, a client holding a QR code MUST compute the key fingerprint of [KEY](key-schedule.md) from the static key, the digest and the reserve public key the device sent, and MUST compare it against the key fingerprint in the QR code.
 Where the two differ, the client MUST fail the handshake, and MUST NOT send anything further.
 The client MUST report that failure as it reports any other failed handshake.
 
 A device whose handshake with a client fails MUST end that client's connection.
-
-A client MUST treat its channel as open, and the device as authenticated, only once it has decrypted a transport message from the device.
 
 The handshake gives the session forward secrecy.
 
 The security properties this upholds, and their limits, are specified in [SEC](security.md).
 
 > [!NOTE]
-> The two credentials authenticate different things. The device's keys prove it holds something derived from its own board ID, which nothing in the QR code yields. The pre-shared key proves the client read that device's code.
-> With the pre-shared key at position zero, a client without it fails at the first message, so the device runs no key exchange for it and never sends it its keys.
-> The device's keys travel encrypted, so a listener without the pre-shared key sees neither.
-
-### Hybrid tokens
-
-Each Diffie-Hellman MUST be X25519, and each KEM MUST be ML-KEM-768, the ephemeral and the static alike.
-
-The tokens MUST be processed as Noise revision 34 processes them, except for these:
-
-| token | the sender | the receiver |
-| --- | --- | --- |
-| `e` | generates an X25519 and an ML-KEM-768 key pair, writes the X25519 public key and then the encapsulation key, and calls `MixHash` then `MixKey` on the X25519 public key, then `MixHash` then `MixKey` on the encapsulation key | reads the two in the same order and processes them the same way |
-| `s` | writes its X25519 public key and then its encapsulation key, each through `EncryptAndHash` | reads and decrypts the two in the same order |
-| `ekem` | encapsulates to the receiver's ephemeral encapsulation key, writes the ciphertext unencrypted, and calls `MixHash` on the ciphertext and then `MixKey` on the shared secret | reads the ciphertext, decapsulates it with its ephemeral decapsulation key, and processes both the same way |
-| `skem` | encapsulates to the receiver's static encapsulation key, writes the ciphertext through `EncryptAndHash`, and calls `MixKeyAndHash` on the shared secret | reads and decrypts the ciphertext, decapsulates it with its static decapsulation key, and processes the shared secret the same way |
-
-An X25519 public key MUST be written in its 32-byte encoding of [RFC 7748](https://www.rfc-editor.org/rfc/rfc7748), an ML-KEM-768 encapsulation key and ciphertext in their 1184-byte and 1088-byte encodings of [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final), and the reserve public key in its 32-byte encoding of [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final).
-The three handshake messages are therefore 1232, 3600 and 1120 bytes, and a receiver MUST fail the handshake on a handshake message of any other length.
-
-`MixKey` and `MixKeyAndHash` MUST accept input key material of any length, and MUST pass an encapsulation key to `HKDF` whole.
-
-Each end MUST fail the handshake on an encapsulation key that fails the input checks of [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final), before encapsulating to it.
-
-> [!NOTE]
-> Every X25519 and every ML-KEM shared secret feeds the same chaining key, so the session keys stay secret while either exchange holds.
-> Nothing encapsulates to the device's ephemeral encapsulation key; it travels because a hybrid `e` carries both keys.
-> ML-KEM decapsulation does not report a wrong ciphertext: it yields a shared secret the sender does not hold, so the decryption that follows in the same message fails, which for the third message is its empty payload.
->
-> Only the device can decapsulate the third message, but nothing it sends in the handshake depends on that, so a client's handshake can complete against someone who has broken X25519 and cannot derive the session keys. The device's first transport message, its hello under [MSG](messages.md), is the first that proves its KEM key, which is why the one handshake payload, the reserve public key, is checked against the fingerprint and otherwise left unused.
+> The two credentials authenticate different things. The static key proves the device holds something derived from its own board ID, which nothing in the QR code yields. The pre-shared key proves the client read that device's code.
+> With the pre-shared key at position zero, a client without it fails at the first message, so the device runs no Diffie-Hellman for it and never sends it the static key.
+> The static key, the digest and the reserve public key travel encrypted, so a listener without the pre-shared key sees none of them.
 
 ## Send rate
 
@@ -110,7 +75,7 @@ The device MUST accept both a write with response and a write without response o
 The device MUST offer eight device transmit characteristics, the slots, each UUID ending in its slot number.
 A read of the slot allocation characteristic MUST answer three bytes, the number of the slot given to the reading client, then the ATT_MTU the device has negotiated with that client as two bytes, big-endian, or an empty value where no slot is free.
 A client MUST read the slot allocation characteristic before subscribing, and MUST subscribe only to the slot it was given.
-Subscribing to its slot starts a client's channel.
+Subscribing to its slot opens a client's channel.
 
 Each direction is a stream of bytes.
 The sender MUST chunk it into writes or notifications whose payload is at most the negotiated ATT_MTU less the three-byte ATT header.
