@@ -58,11 +58,7 @@ pub const PRE_SHARED_KEY_LEN: usize = 32;
 /// The length of a device static key, private or public, in bytes.
 pub const DEVICE_KEY_LEN: usize = 32;
 
-/// The length of the seed `d ‖ z` a device KEM key is generated from, in bytes.
-pub const KEM_SEED_LEN: usize = 64;
-
 /// The length of a KEM key digest in bytes.
-
 pub const KEM_KEY_DIGEST_LEN: usize = 32;
 
 /// The length of a key fingerprint in bytes: eighteen, which puts a key matching a given fingerprint
@@ -124,7 +120,7 @@ impl Root {
 			pre_shared_key: presence_token.pre_shared_key(),
 			presence_token,
 			static_key: self.device_static_key(),
-			kem_key: self.device_kem_key(),
+			kem_key_digest: self.device_kem_key().digest(),
 		}
 	}
 }
@@ -141,7 +137,7 @@ fn prefix<const N: usize>(derived: &[u8; 32]) -> [u8; N] {
 }
 
 /// What a device holds to be reached: the presence token a client proves it read, by way of the
-/// pre-shared key, and the two keys the device proves it holds (CHN, "Authentication").
+/// pre-shared key, and the keys the device proves it holds (CHN, "Authentication").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceKeys {
 	/// The presence token, which the device advertises a handle for.
@@ -150,14 +146,14 @@ pub struct DeviceKeys {
 	pub pre_shared_key: PreSharedKey,
 	/// The device static key.
 	pub static_key: DeviceStaticKey,
-	/// The device KEM key.
-	pub kem_key: DeviceKemKey,
+	/// The digest of the device KEM key, which the device sends in the handshake.
+	pub kem_key_digest: KemKeyDigest,
 }
 
 impl DeviceKeys {
 	/// The key fingerprint these keys carry in the device's QR code.
 	pub fn fingerprint(&self) -> KeyFingerprint {
-		KeyFingerprint::of(&self.static_key.public_key(), &self.kem_key.digest())
+		KeyFingerprint::of(&self.static_key.public_key(), &self.kem_key_digest)
 	}
 }
 
@@ -176,8 +172,7 @@ impl DeviceStaticKey {
 		&self.0
 	}
 
-	/// The X25519 public key for this private key, which the device sends in the handshake's `s`.
-
+	/// The X25519 public key for this private key, which the device sends in the handshake.
 	pub fn public_key(&self) -> DevicePublicKey {
 		DevicePublicKey(MontgomeryPoint::mul_base_clamped(self.0).to_bytes())
 	}
@@ -206,29 +201,19 @@ impl DevicePublicKey {
 	}
 }
 
-/// The device KEM key: the ML-KEM-768 key pair FIPS 203 generates from a 64-byte seed `d ‖ z`,
-/// held as that seed. The client encapsulates to it in the handshake's third message, and the key
-/// fingerprint commits to it (CHN, "Hybrid tokens").
-#[derive(Clone, PartialEq, Eq)]
-pub struct DeviceKemKey(Seed);
+/// The device KEM key: an ML-KEM-768 key pair. Nothing is encapsulated to it yet; the key
+/// fingerprint commits to it so that a later handshake can authenticate the device by it.
+pub struct DeviceKemKey(ml_kem::DecapsulationKey<MlKem768>);
 
 impl DeviceKemKey {
 	/// The key pair FIPS 203 generates from a 64-byte seed `d ‖ z`.
 	pub fn from_seed(seed: Seed) -> Self {
-		Self(seed)
-	}
-
-	/// The seed `d ‖ z`, which is how the handshake takes the decapsulation key.
-	pub fn seed(&self) -> &Seed {
-		&self.0
+		Self(ml_kem::DecapsulationKey::from_seed(seed))
 	}
 
 	/// The encapsulation key, the public half, in its FIPS 203 encoding.
 	pub fn encapsulation_key(&self) -> Vec<u8> {
-		ml_kem::DecapsulationKey::<MlKem768>::from_seed(self.0.clone())
-			.encapsulation_key()
-			.to_bytes()
-			.to_vec()
+		self.0.encapsulation_key().to_bytes().to_vec()
 	}
 
 	/// The KEM key digest (KEY, "Device KEM key").
@@ -246,11 +231,17 @@ impl core::fmt::Debug for DeviceKemKey {
 	}
 }
 
-/// The digest of the device KEM key's encapsulation key, which the key fingerprint commits to.
+/// The digest of the device KEM key's encapsulation key, which the device sends in the handshake
+/// and the key fingerprint commits to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KemKeyDigest([u8; KEM_KEY_DIGEST_LEN]);
 
 impl KemKeyDigest {
+	/// Wrap raw bytes as a KEM key digest, as received in the handshake.
+	pub fn from_bytes(bytes: [u8; KEM_KEY_DIGEST_LEN]) -> Self {
+		Self(bytes)
+	}
+
 	/// The raw bytes of the digest.
 	pub fn as_bytes(&self) -> &[u8; KEM_KEY_DIGEST_LEN] {
 		&self.0
