@@ -51,7 +51,7 @@ Upheld by the handle derivation of [KEY](key-schedule.md), which yields nothing 
 
 Someone holding a device's QR code, or a photograph of one, cannot open a channel as that device.
 
-Upheld by the device static key and device KEM key of [KEY](key-schedule.md), whose private halves descend from the board ID and appear in no QR code, by the key fingerprint, which commits to both and which no other pair of keys can be found to match, by the handshake of [CHN](channel.md), which checks both keys against the fingerprint, and by a client treating a channel as open only once a message from the device proves it holds both.
+Upheld by the device static key and device KEM key of [KEY](key-schedule.md), whose private halves descend from the board ID and appear in no QR code, by the key fingerprint, which commits to both and which no other keys can be found to match, by the handshake of [CHN](channel.md), which checks both keys against the fingerprint, and by a client treating a channel as open only once a message from the device proves it holds both.
 
 ### Compromising one device tells nothing about another
 
@@ -115,7 +115,7 @@ Tamanu may be unavailable, wholly or in part, while it restarts.
 
 ### The board ID yields everything
 
-Anyone who learns a device's board ID can derive that device's root, and so its presence token, its device static key and its device KEM key.
+Anyone who learns a device's board ID can derive that device's root, and so its presence token, its device static key, its device KEM key and its device reserve key.
 
 Any software on a device can read its board ID, so anyone who has had access to a device can obtain it.
 

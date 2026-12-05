@@ -96,7 +96,7 @@ A device in provisioning mode MUST use the provisioning token in the place of a 
 
 A client MUST use the provisioning token in the same place when it connects to a device in provisioning mode.
 
-A device in provisioning mode MUST generate its static key and its KEM key at random each time it starts, and MUST use them in the place of the device static key and device KEM key in the handshake of [CHN](../channel.md).
+A device in provisioning mode MUST generate its static key, its KEM key and its reserve key at random each time it starts, and MUST use them in the place of the device static key, device KEM key and device reserve key in the handshake of [CHN](../channel.md).
 
 A client MUST NOT compare anything against a key fingerprint when it connects to a device in provisioning mode, and MUST NOT treat the handshake as authenticating the device.
 

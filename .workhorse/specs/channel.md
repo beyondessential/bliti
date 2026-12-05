@@ -34,11 +34,11 @@ The device's static keys MUST be the device static key and the device KEM key of
 
 The pre-shared key MUST be the pre-shared key of [KEY](key-schedule.md).
 
-Each of the three handshake messages MUST carry an empty payload.
+The first and third handshake messages MUST carry an empty payload, and the second MUST carry the device reserve public key of [KEY](key-schedule.md) as its payload.
 
 A device in [provisioning mode](overview.md#provisioning-mode) takes its static keys from [PRV](provisioning/overview.md), and its pre-shared key from the provisioning token.
 
-Having read the second message, a client holding a QR code MUST compute the key fingerprint of [KEY](key-schedule.md) from the X25519 public key and the encapsulation key the device sent in `s`, and MUST compare it against the key fingerprint in the QR code.
+Having read the second message, a client holding a QR code MUST compute the key fingerprint of [KEY](key-schedule.md) from the X25519 public key and the encapsulation key the device sent in `s` and the reserve public key it sent as the payload of that message, and MUST compare it against the key fingerprint in the QR code.
 Where the two differ, the client MUST fail the handshake, and MUST NOT send anything further.
 The client MUST report that failure as it reports any other failed handshake.
 
@@ -68,8 +68,8 @@ The tokens MUST be processed as Noise revision 34 processes them, except for the
 | `ekem` | encapsulates to the receiver's ephemeral encapsulation key, writes the ciphertext unencrypted, and calls `MixHash` on the ciphertext and then `MixKey` on the shared secret | reads the ciphertext, decapsulates it with its ephemeral decapsulation key, and processes both the same way |
 | `skem` | encapsulates to the receiver's static encapsulation key, writes the ciphertext through `EncryptAndHash`, and calls `MixKeyAndHash` on the shared secret | reads and decrypts the ciphertext, decapsulates it with its static decapsulation key, and processes the shared secret the same way |
 
-An X25519 public key MUST be written in its 32-byte encoding of [RFC 7748](https://www.rfc-editor.org/rfc/rfc7748), and an ML-KEM-768 encapsulation key and ciphertext in their 1184-byte and 1088-byte encodings of [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final).
-The three handshake messages are therefore 1232, 3568 and 1120 bytes, and a receiver MUST fail the handshake on a handshake message of any other length.
+An X25519 public key MUST be written in its 32-byte encoding of [RFC 7748](https://www.rfc-editor.org/rfc/rfc7748), an ML-KEM-768 encapsulation key and ciphertext in their 1184-byte and 1088-byte encodings of [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final), and the reserve public key in its 32-byte encoding of [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final).
+The three handshake messages are therefore 1232, 3600 and 1120 bytes, and a receiver MUST fail the handshake on a handshake message of any other length.
 
 `MixKey` and `MixKeyAndHash` MUST accept input key material of any length, and MUST pass an encapsulation key to `HKDF` whole.
 
@@ -80,7 +80,7 @@ Each end MUST fail the handshake on an encapsulation key that fails the input ch
 > Nothing encapsulates to the device's ephemeral encapsulation key; it travels because a hybrid `e` carries both keys.
 > ML-KEM decapsulation does not report a wrong ciphertext: it yields a shared secret the sender does not hold, so the decryption that follows in the same message fails, which for the third message is its empty payload.
 >
-> Only the device can decapsulate the third message, but nothing it sends in the handshake depends on that, so a client's handshake can complete against someone who has broken X25519 and cannot derive the session keys. The device's first transport message, its hello under [MSG](messages.md), is the first that proves its KEM key, which is why no handshake message carries a payload a client would act on.
+> Only the device can decapsulate the third message, but nothing it sends in the handshake depends on that, so a client's handshake can complete against someone who has broken X25519 and cannot derive the session keys. The device's first transport message, its hello under [MSG](messages.md), is the first that proves its KEM key, which is why the one handshake payload, the reserve public key, is checked against the fingerprint and otherwise left unused.
 
 ## Send rate
 

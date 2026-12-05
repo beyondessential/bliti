@@ -21,6 +21,7 @@ Every constant and context string below is public, and all are compiled into dev
 | X25519 | The Diffie-Hellman function on curve25519 defined in [RFC 7748](https://www.rfc-editor.org/rfc/rfc7748). |
 | ML-KEM-768 | The key-encapsulation mechanism of [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) at its middle parameter set, whose key pair FIPS 203 derives deterministically from a 64-byte seed `d ‖ z`. |
 | encapsulation key | The public half of an ML-KEM key pair, 1184 bytes at ML-KEM-768. |
+| SLH-DSA-SHAKE-128s | The stateless hash-based signature scheme of [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final) at its 128-bit, small-signature parameter set over SHAKE, whose key pair FIPS 205 derives deterministically from three 16-byte seeds `SK.seed`, `SK.prf` and `PK.seed`, and whose public key is 32 bytes. |
 
 ## The root
 
@@ -76,14 +77,28 @@ The KEM key digest MUST be the key derivation of the encapsulation key, in its F
 > The key fingerprint commits to the KEM key because the handshake of [CHN](channel.md) authenticates the device by it as well as by the static key.
 > The fingerprint commits to the key FIPS 203 generates from the seed, exactly. Any departure from that generation produces a different fingerprint for every device.
 
-## Key fingerprint
+## Device reserve key
 
-The key fingerprint MUST be the first 18 bytes of the key derivation, under the context string `bliti device key fingerprint`, of the device static public key followed by the KEM key digest.
+The device reserve key MUST be the SLH-DSA-SHAKE-128s key pair generated from 48 bytes of the key derivation of the root under the context string `bliti device reserve key seed`, the first 16 bytes as `SK.seed`, the next 16 as `SK.prf` and the last 16 as `PK.seed`.
+
+The device reserve public key MUST be the public key of that pair in its 32-byte encoding of FIPS 205, `PK.seed ‖ PK.root`.
+
+A device MUST NOT sign anything with its reserve key unless the version marker of [VER](version.md) it is speaking specifies that signature.
 
 > [!NOTE]
-> The static key and the KEM key descend from the root, so one argon2id derivation per candidate board ID gates any search for either, and the fingerprint offers no shorter path to the board ID than the keys would.
+> The reserve key is held back for a later version marker whose handshake authenticates device keys of another kind. The device signs those keys with it, and a client checks the signature against the reserve key the fingerprint commits to, so QR codes already printed keep authenticating the device across a change of key types.
+> Its security rests on the hash function alone, so it outlasts a break of X25519, of ML-KEM-768, or of both.
+> A signature made before a version marker gives it a meaning could be presented later as one that version accepts, which is why nothing signs with it until then.
+> The small-signature parameter set suits a key whose signature covers keys fixed for the life of the device, which the device can sign once and keep.
+
+## Key fingerprint
+
+The key fingerprint MUST be the first 18 bytes of the key derivation, under the context string `bliti device key fingerprint`, of the device static public key, followed by the KEM key digest, followed by the device reserve public key.
+
+> [!NOTE]
+> The device's keys descend from the root, so one argon2id derivation per candidate board ID gates any search for any of them, and the fingerprint offers no shorter path to the board ID than the keys would.
 > Deriving them through the root rather than cheaply from the board ID keeps that cost on the path. Were it cheap, someone holding a QR code could search the board ID space against the fingerprint in it and bypass the memory-hard step entirely, which [SEC](security.md) relies on being impossible.
-> A holder of the QR code has the presence token, but the token does not invert to the root, so it yields neither the static key nor the KEM key.
+> A holder of the QR code has the presence token, but the token does not invert to the root, so it yields none of the device's keys.
 > Eighteen bytes puts a key matching a given fingerprint out of reach, and makes the payload of [QR](qr-code.md) a whole number of base32 groups.
 
 ## Advertised handle
@@ -97,7 +112,7 @@ The advertised handle MUST be the first eight bytes of the key derivation of the
 
 ## Deriving on the device
 
-A device MUST derive its own root, and MUST derive its presence token, pre-shared key, device static key and device KEM key from it.
+A device MUST derive its own root, and MUST derive its presence token, pre-shared key, device static key, device KEM key and device reserve key from it.
 
 A device MUST cache the root together with the board ID it was derived from, the platform serial of the board it was derived on, and which kind of source won the precedence.
 
@@ -109,7 +124,7 @@ On start a device MUST read the platform serial and probe which kinds of source 
 - where the strongest kind present is stronger than the cached one, the device MUST report a dead QR code as [BID](board-id.md) requires
 - where the serial differs, the device MUST evaluate the precedence, read the winning source, and derive
 
-A device in [provisioning mode](overview.md#provisioning-mode) takes its presence token, device static key and device KEM key from [PRV](provisioning/overview.md), and derives from its board ID only the suffix of its name.
+A device in [provisioning mode](overview.md#provisioning-mode) takes its presence token, device static key, device KEM key and device reserve key from [PRV](provisioning/overview.md), and derives from its board ID only the suffix of its name.
 
 > [!NOTE]
 > Deriving on the device makes the chain reproducible from the board everywhere, rather than only on machines large enough to run the derivation comfortably.
