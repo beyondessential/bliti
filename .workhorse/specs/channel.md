@@ -30,7 +30,6 @@ Client and device MUST run the hybrid handshake below, built on [The Noise Proto
 
 The Noise protocol name MUST be `Noise_hybridNXpsk0_25519+MLKEM768_ChaChaPoly_BLAKE2s`, and the prologue MUST be empty.
 
-
 The device's static keys MUST be the device static key and the device KEM key of [KEY](key-schedule.md), which the device holds and sends in the handshake.
 
 The pre-shared key MUST be the pre-shared key of [KEY](key-schedule.md).
@@ -44,7 +43,6 @@ Where the two differ, the client MUST fail the handshake, and MUST NOT send anyt
 The client MUST report that failure as it reports any other failed handshake.
 
 A device whose handshake with a client fails MUST end that client's connection.
-
 
 A client MUST treat its channel as open, and the device as authenticated, only once it has decrypted a transport message from the device.
 
@@ -63,31 +61,25 @@ Each Diffie-Hellman MUST be X25519, and each KEM MUST be ML-KEM-768, the ephemer
 
 The tokens MUST be processed as Noise revision 34 processes them, except for these:
 
-
 | token | the sender | the receiver |
 | --- | --- | --- |
 | `e` | generates an X25519 and an ML-KEM-768 key pair, writes the X25519 public key and then the encapsulation key, and calls `MixHash` then `MixKey` on the X25519 public key, then `MixHash` then `MixKey` on the encapsulation key | reads the two in the same order and processes them the same way |
-
 | `s` | writes its X25519 public key and then its encapsulation key, each through `EncryptAndHash` | reads and decrypts the two in the same order |
 | `ekem` | encapsulates to the receiver's ephemeral encapsulation key, writes the ciphertext unencrypted, and calls `MixHash` on the ciphertext and then `MixKey` on the shared secret | reads the ciphertext, decapsulates it with its ephemeral decapsulation key, and processes both the same way |
-| `skem` | encapsulates to the receiver's static encapsulation key, writes the ciphertext through `EncryptAndHash`, and calls `MixKeyAndHash` on the shared secret | reads and decrypts the ciphertext, decapsulates it with its static decapsulation key,
- and processes the shared secret the same way |
+| `skem` | encapsulates to the receiver's static encapsulation key, writes the ciphertext through `EncryptAndHash`, and calls `MixKeyAndHash` on the shared secret | reads and decrypts the ciphertext, decapsulates it with its static decapsulation key, and processes the shared secret the same way |
 
 An X25519 public key MUST be written in its 32-byte encoding of [RFC 7748](https://www.rfc-editor.org/rfc/rfc7748), and an ML-KEM-768 encapsulation key and ciphertext in their 1184-byte and 1088-byte encodings of [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final).
 The three handshake messages are therefore 1232, 3568 and 1120 bytes, and a receiver MUST fail the handshake on a handshake message of any other length.
 
-`MixKey` and `MixKeyAndHash` MUST accept
- input key material of any length, and MUST pass an encapsulation key to `HKDF` whole.
+`MixKey` and `MixKeyAndHash` MUST accept input key material of any length, and MUST pass an encapsulation key to `HKDF` whole.
 
 Each end MUST fail the handshake on an encapsulation key that fails the input checks of [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final), before encapsulating to it.
-
 
 > [!NOTE]
 > Every X25519 and every ML-KEM shared secret feeds the same chaining key, so the session keys stay secret while either exchange holds.
 > Nothing encapsulates to the device's ephemeral encapsulation key; it travels because a hybrid `e` carries both keys.
-> ML-KEM decapsulation does not report
- a wrong ciphertext: it yields a shared secret the sender does not hold, so the decryption that follows in the same message fails, which for the third message is its empty payload.
-
+> ML-KEM decapsulation does not report a wrong ciphertext: it yields a shared secret the sender does not hold, so the decryption that follows in the same message fails, which for the third message is its empty payload.
+>
 > Only the device can decapsulate the third message, but nothing it sends in the handshake depends on that, so a client's handshake can complete against someone who has broken X25519 and cannot derive the session keys. The device's first transport message, its hello under [MSG](messages.md), is the first that proves its KEM key, which is why no handshake message carries a payload a client would act on.
 
 ## Send rate
@@ -120,7 +112,6 @@ A read of the slot allocation characteristic MUST answer three bytes, the number
 A client MUST read the slot allocation characteristic before subscribing, and MUST subscribe only to the slot it was given.
 Subscribing to its slot starts a client's channel.
 
-
 Each direction is a stream of bytes.
 The sender MUST chunk it into writes or notifications whose payload is at most the negotiated ATT_MTU less the three-byte ATT header.
 A sender SHOULD fill each chunk to that size where it has the bytes to.
@@ -133,7 +124,6 @@ The receiver MUST concatenate the chunks in the order they arrive and read messa
 
 Within that byte stream, each Noise message, handshake or transport, MUST be prefixed with its length as two bytes, big-endian, giving the number of bytes that follow.
 A Noise message is at most 65535 bytes, including any authentication tags.
-
 
 > [!NOTE]
 > A two-byte prefix expresses exactly the range a Noise message can occupy, so a receiver cannot be asked to buffer more than the maximum and needs no rule refusing one.
