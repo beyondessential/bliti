@@ -77,7 +77,7 @@ Defined in [VER](version.md).
 
 ### Version marker
 
-The number identifying the version of the protocol a device speaks.
+The number identifying a version of the protocol between a client and a device.
 Defined in [VER](version.md).
 
 ### Configuration document

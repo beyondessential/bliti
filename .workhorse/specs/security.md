@@ -53,6 +53,12 @@ Someone holding a device's QR code, or a photograph of one, cannot complete a ha
 
 Upheld by the device static key of [KEY](key-schedule.md), whose private half descends from the board ID and appears in no QR code, by the key fingerprint, which no other key can be found to match, and by the handshake of [CHN](channel.md), which authenticates the device's key against the fingerprint.
 
+### A session runs at the version the client chose
+
+An attacker cannot make a client and a device complete a handshake under a [version marker](overview.md#version-marker) other than the one the client chose from the marker the device advertises.
+
+Upheld by the prologue of [CHN](channel.md) and the agreement of [VER](version.md#agreeing-on-a-version-marker).
+
 ### Compromising one device tells nothing about another
 
 There is no fleet key and no authoritative per-device record.
@@ -149,6 +155,12 @@ Such an adversary can also decrypt any provisioning session it records, because 
 > [!NOTE]
 > The key fingerprint also commits to a post-quantum key and to a hash-based reserve key, as [KEY](key-schedule.md) specifies, so a protocol version whose handshake authenticates the device by either closes both, for every QR code already printed, as [VER](version.md) allows.
 > No later version protects a session recorded under this one.
+
+### An older version is only as strong as its handshake
+
+An attacker who can complete the handshake of an older version marker as a device can advertise that marker for it, and a client that implements that marker connects under it.
+
+A client is protected from such a version only by ceasing to implement it, as [VER](version.md#agreeing-on-a-version-marker) has it.
 
 ### A board ID can be searched for
 

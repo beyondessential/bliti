@@ -11,7 +11,9 @@ A client and a device MUST NOT act on any version other than these.
 
 The payload version MUST be carried in the QR payload of [QR](qr-code.md).
 
-The version marker MUST be carried in the advertisement of [ADV](discovery.md), and for a device in [provisioning mode](overview.md#provisioning-mode) in the name of [PRV](provisioning/overview.md).
+The version marker a device advertises MUST be carried in the advertisement of [ADV](discovery.md), and for a device in [provisioning mode](overview.md#provisioning-mode) in the name of [PRV](provisioning/overview.md).
+
+The version marker a client connects under MUST be carried in the first byte the client writes on the channel of [CHN](channel.md).
 
 ## What each covers
 
@@ -19,11 +21,11 @@ The payload version covers everything between a board ID and a QR code, and betw
 
 - the layout of the QR payload of [QR](qr-code.md)
 - everything specified in [KEY](key-schedule.md)
+- the layout of the advertised payload of [ADV](discovery.md) after the marker itself
 
 The version marker covers everything two ends must agree on before or during a session:
 
 - the payload version it reads
-- the layout of the advertised payload of [ADV](discovery.md) after the marker itself
 - the handshake, framing, transport, compression and streams of [CHN](channel.md)
 - the message encoding and envelope of [MSG](messages.md)
 
@@ -50,14 +52,27 @@ The protocol these specifications describe MUST be advertised as version marker 
 A client holding a QR code MUST consider every version marker it implements that reads the code's payload version.
 Where there is none, it MUST NOT go further, and MUST report the QR code as being at a payload version it does not support.
 
-A client MUST read the advertised marker before it compares a handle, and MUST compare a handle only for a marker it is considering.
+A client MUST read the advertised marker before it compares a handle.
 
-Where the client does not implement the advertised marker it MUST NOT go further, and SHOULD report a device present at a version it does not support.
+A client MUST connect under the highest version marker it is considering that is not above the advertised marker.
+Where there is none, it MUST NOT go further, and SHOULD report a device present at a version it does not support.
 
 > [!NOTE]
 > No shared secret could be computed under a version the client does not implement, and nothing it said afterwards would be understood.
 > The advertised name carries the marker, so no two markers produce a matching name, and reading the marker separates an unsupported device from one the client cannot hear at all.
+> A client can read the handle a device advertises under a marker above any it implements, because every marker reading a payload version lays the advertised payload out alike.
 > The report is a SHOULD because not every client hears every advertisement. A browser's chooser filtered on the names of [WEB](web-app.md) passes over a device at any other version, so the web application never sees one to report.
+
+## Agreeing on a version marker
+
+A device MUST accept a channel under every version marker it supports, and MUST end the connection of a client that connects under any other.
+
+The handshake of every version marker MUST bind the version marker the client connects under and the marker it read advertised, so that a client and a device that differ on either fail the handshake.
+A device MUST bind the version marker it advertises as the marker the client read.
+
+> [!NOTE]
+> A client whose advertisement was rewritten to an older marker binds a marker the device did not advertise, so an attacker cannot push a client and a device to an older version than both support without the handshake failing.
+> That holds only while the older marker's handshake does: an attacker who can complete it as the device can advertise that marker outright. A marker whose handshake no longer holds is retired by clients ceasing to implement it.
 
 ## Nothing else gates behaviour
 
@@ -73,3 +88,7 @@ A device holds no QR code and cannot know which payload version was printed for 
 A device that supports more than one payload version MUST derive under each.
 
 A device MUST advertise one version marker at a time, and by default MUST advertise the highest version marker it supports.
+A device MAY be told, by means outside this protocol, to advertise a lower version marker it supports.
+
+> [!NOTE]
+> A client implementing only older markers still connects to a device advertising a newer one, but a chooser filtered on names finds a device only under a marker the client implements. Devices that support a new marker can advertise an older one until the clients in use implement the new one.
