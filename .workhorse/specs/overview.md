@@ -22,6 +22,7 @@ The key words MUST, MUST NOT, REQUIRED, SHALL, SHALL NOT, SHOULD, SHOULD NOT, RE
 | [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106) | the argon2id derivation of [KEY](key-schedule.md) |
 | [the BLAKE3 specification](https://github.com/BLAKE3-team/BLAKE3-specs) | the key derivations of [KEY](key-schedule.md) |
 | [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) | the device KEM key of [KEY](key-schedule.md) |
+| [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final) | the device reserve key of [KEY](key-schedule.md) |
 | [RFC 4648](https://www.rfc-editor.org/rfc/rfc4648) | the base32 rendering of [QR](qr-code.md) and [ADV](discovery.md) |
 | [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259) | the JSON of [MSG](messages.md) |
 | [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339) | the image's date and the board's record in [PRS](provisioning/stream.md) |
@@ -76,7 +77,7 @@ Defined in [VER](version.md).
 
 ### Version marker
 
-The number identifying the version of the protocol a device speaks.
+The number identifying a version of the protocol between a client and a device.
 Defined in [VER](version.md).
 
 ### Configuration document

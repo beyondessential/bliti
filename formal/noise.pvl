@@ -1,0 +1,56 @@
+(* Primitives of the channel handshake and the key schedule, as symbolic
+   functions. Loaded before the model with -lib. *)
+
+type marker.
+
+const empty: bitstring.
+
+(* X25519, as Diffie-Hellman over a group generator. *)
+const g: bitstring [data].
+fun exp(bitstring, bitstring): bitstring.
+equation forall x: bitstring, y: bitstring;
+  exp(exp(g, x), y) = exp(exp(g, y), x).
+
+(* Noise's chaining key and handshake hash, flattened: each handshake key,
+   session key and transcript hash is one function of everything mixed into
+   it so far, rather than a chain of HKDF and BLAKE2s calls. Both are
+   one-way and collision resistant, so the flattening keeps what binds to
+   what, and keeps saturation from multiplying Diffie-Hellman variants
+   through every link of the chain.
+
+   k1 encrypts message 1's payload, after psk and e.
+   k2 encrypts the device static key, after e and ee.
+   k3 encrypts message 2's payload, after s and es.
+   The session keys follow message 2: send is the initiator's, recv the
+   responder's. *)
+fun k1(bitstring, bitstring): bitstring.
+fun k2(bitstring, bitstring, bitstring, bitstring): bitstring.
+fun k3(bitstring, bitstring, bitstring, bitstring, bitstring): bitstring.
+fun session_send(bitstring, bitstring, bitstring, bitstring, bitstring):
+  bitstring.
+fun session_recv(bitstring, bitstring, bitstring, bitstring, bitstring):
+  bitstring.
+
+(* The handshake hash after message 1's payload (prologue, pre-shared key,
+   e, payload ciphertext), then after each later token in turn. *)
+fun h_msg1(bitstring, bitstring, bitstring, bitstring): bitstring.
+fun h_append(bitstring, bitstring): bitstring.
+
+(* ChaChaPoly. Every handshake key encrypts once, at nonce zero, so the
+   nonce is left out. *)
+fun aead_enc(bitstring, bitstring, bitstring): bitstring.
+reduc forall k: bitstring, ad: bitstring, p: bitstring;
+  aead_dec(k, ad, aead_enc(k, ad, p)) = p.
+
+(* The key schedule: argon2id to the root, then BLAKE3 key derivation under
+   a context string. Neither runs backwards. *)
+fun argon(bitstring): bitstring.
+fun kdf(bitstring, bitstring): bitstring.
+const ctx_token, ctx_psk, ctx_static, ctx_kem, ctx_kem_digest, ctx_reserve,
+  ctx_fingerprint, ctx_handle: bitstring.
+
+(* ML-KEM-768 and SLH-DSA-SHAKE-128s public keys from their seeds. *)
+fun kem_ek(bitstring): bitstring.
+fun slh_pk(bitstring): bitstring.
+
+const provisioning_token: bitstring.

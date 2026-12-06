@@ -53,6 +53,18 @@ Someone holding a device's QR code, or a photograph of one, cannot complete a ha
 
 Upheld by the device static key of [KEY](key-schedule.md), whose private half descends from the board ID and appears in no QR code, by the key fingerprint, which no other key can be found to match, and by the handshake of [CHN](channel.md), which authenticates the device's key against the fingerprint.
 
+### A photograph does not open another operator's session
+
+Someone holding a device's QR code, or a photograph of one, cannot read or alter a session another client holds with that device.
+
+Upheld by the handshake of [CHN](channel.md), whose session keys depend on both ends' ephemeral keys and on the device static key, none of which the QR code yields.
+
+### A session runs at the version the client chose
+
+An attacker cannot make a client and a device complete a handshake under a [version marker](overview.md#version-marker) other than the one the client chose from the marker the device advertises.
+
+Upheld by the prologue of [CHN](channel.md) and the agreement of [VER](version.md#agreeing-on-a-version-marker).
+
 ### Compromising one device tells nothing about another
 
 There is no fleet key and no authoritative per-device record.
@@ -114,12 +126,12 @@ Tamanu may be unavailable, wholly or in part, while it restarts.
 
 ### The board ID yields everything
 
-Anyone who learns a device's board ID can derive that device's root, and so both its presence token and its device static key.
+Anyone who learns a device's board ID can derive that device's root, and so its presence token and every one of its device keys.
 
 Any software on a device can read its board ID, so anyone who has had access to a device can obtain it.
 
 > [!NOTE]
-> Physical access therefore still permits impersonation. The static key only closes the path that needs no access at all.
+> Physical access therefore still permits impersonation. The device's keys only close the path that needs no access at all.
 
 ### A device's presence is not hidden
 
@@ -140,12 +152,21 @@ The handle reveals nothing about the presence token, and holding it opens nothin
 
 The handshake of [CHN](channel.md) rests on X25519, which an adversary with a cryptographically relevant quantum computer can break.
 
-Such an adversary who does not hold the presence token gains nothing from it: the pre-shared key enters every session key, and the token is out of reach of a quantum search.
+Such an adversary who does not hold the presence token gains nothing from it: the pre-shared key enters every session key, and the token is out of reach of a quantum search, other than a search for the board ID as [A board ID can be searched for](#a-board-id-can-be-searched-for) specifies.
 
 Such an adversary who holds the presence token, as a photograph of the code gives, can decrypt a session recorded before or after obtaining it, and can recover the device static private key from the key the device sends and complete a handshake as that device.
 
+Such an adversary can also decrypt any provisioning session it records, because every client holds the provisioning token.
+
 > [!NOTE]
-> The key fingerprint also commits to a post-quantum key, as [KEY](key-schedule.md) specifies, so a protocol version whose handshake authenticates the device by that key closes both, for every QR code already printed, as [VER](version.md) allows.
+> The key fingerprint also commits to a post-quantum key and to a hash-based reserve key, as [KEY](key-schedule.md) specifies, so a protocol version whose handshake authenticates the device by either closes both, for every QR code already printed, as [VER](version.md) allows.
+> No later version protects a session recorded under this one.
+
+### An older version is only as strong as its handshake
+
+An attacker who can complete the handshake of an older version marker as a device can advertise that marker for it, and a client that implements that marker connects under it.
+
+A client is protected from such a version only by ceasing to implement it, as [VER](version.md#agreeing-on-a-version-marker) has it.
 
 ### A board ID can be searched for
 

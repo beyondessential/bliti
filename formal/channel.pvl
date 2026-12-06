@@ -1,0 +1,157 @@
+(* The authenticated channel of CHN with the version negotiation of VER:
+   a Noise NXpsk0 handshake whose prologue binds the version marker the
+   client connects under and the marker the device advertises.
+
+   Loaded with -lib after noise.pvl and prologue.pvl, which a mutant can
+   stand in for. Each query in queries/ is a model of its own over this
+   library, proved on its own saturation: grouped, the events of every query
+   weigh on every clause and saturation does not finish.
+
+   Two markers stand for any pair a device supports at once. Marker m2 runs
+   the same handshake as m1, which is the hard case: nothing but the
+   prologue tells the two apart. *)
+
+free c: channel.
+
+const m1, m2: marker.
+
+table qr_code(bitstring, bitstring).
+
+(* A device's key fingerprint stands for the device in every event. *)
+event Configured(bitstring, marker, bool).
+event TokenLeaked(bitstring).
+event BoardIdLeaked(bitstring).
+
+(* fingerprint, marker in use, advertised marker, and where they close a
+   handshake, both ephemeral keys, which identify the session. *)
+event ClientStarted(bitstring, marker, marker, bitstring).
+event ClientDone(bitstring, marker, marker, bool, bitstring).
+event ClientSecret(bitstring, bitstring).
+event DeviceAccepted(bitstring, marker, marker, bitstring, bool).
+event DeviceSent(bitstring, marker, marker, bitstring).
+event DeviceDone(bitstring, marker, marker, bitstring).
+event DeviceSecret(bitstring, bitstring).
+event ProvisioningDone(bitstring).
+
+(* The marker a client connects under: the highest it implements that is
+   not above the advertised one. *)
+letfun choose(a: marker, implements_m2: bool) =
+  if a = m2 && implements_m2 then m2 else m1.
+
+(* The initiator, from the first message to its first transport message.
+   With check_fingerprint false it is a provisioning client, which checks
+   nothing. *)
+let Client(token: bitstring, fingerprint: bitstring, implements_m2: bool,
+           check_fingerprint: bool, a: marker) =
+  let m = choose(a, implements_m2) in
+  let psk = kdf(ctx_psk, token) in
+  new e[token, a, implements_m2]: bitstring;
+  let ge = exp(g, e) in
+  let c1 = aead_enc(k1(psk, ge), h_msg1(prologue(m, a), psk, ge, empty),
+                    empty) in
+  let h4 = h_msg1(prologue(m, a), psk, ge, c1) in
+  event ClientStarted(fingerprint, m, a, ge);
+  out(c, (m, ge, c1));
+  in(c, (gr: bitstring, cs: bitstring, cp: bitstring));
+  let ee = exp(gr, e) in
+  let h5 = h_append(h4, gr) in
+  let spk = aead_dec(k2(psk, ge, gr, ee), h5, cs) in
+  let es = exp(spk, e) in
+  let h6 = h_append(h5, cs) in
+  let (digest: bitstring, reserve: bitstring) =
+    aead_dec(k3(psk, ge, gr, ee, es), h6, cp) in
+  let k_send = session_send(psk, ge, gr, ee, es) in
+  let k_recv = session_recv(psk, ge, gr, ee, es) in
+  if check_fingerprint then (
+    if kdf(ctx_fingerprint, (spk, digest, reserve)) = fingerprint then
+    event ClientDone(fingerprint, m, a, implements_m2, (ge, gr));
+    new sent[token, a, implements_m2, gr]: bitstring;
+    event ClientSecret(fingerprint, sent);
+    out(c, aead_enc(k_send, empty, sent));
+    in(c, reply: bitstring);
+    let reply_plain = aead_dec(k_recv, empty, reply) in 0
+  ) else (
+    out(c, aead_enc(k_send, empty, empty))
+  ).
+
+(* The responder, from the first message to its first transport message. *)
+let Device(fingerprint: bitstring, psk: bitstring, s: bitstring,
+           payload: bitstring, a: marker, supports_m2: bool,
+           provisioning: bool) =
+  in(c, (m: marker, ge: bitstring, c1: bitstring));
+  if m = m1 || (m = m2 && supports_m2) then
+  if aead_dec(k1(psk, ge), h_msg1(prologue(m, a), psk, ge, empty), c1)
+     = empty then
+  let h4 = h_msg1(prologue(m, a), psk, ge, c1) in
+  event DeviceAccepted(fingerprint, m, a, ge, provisioning);
+  new er[psk, m, ge]: bitstring;
+  let gr = exp(g, er) in
+  let ee = exp(ge, er) in
+  let h5 = h_append(h4, gr) in
+  let cs = aead_enc(k2(psk, ge, gr, ee), h5, exp(g, s)) in
+  let es = exp(ge, s) in
+  let h6 = h_append(h5, cs) in
+  let cp = aead_enc(k3(psk, ge, gr, ee, es), h6, payload) in
+  let k_recv = session_send(psk, ge, gr, ee, es) in
+  let k_send = session_recv(psk, ge, gr, ee, es) in
+  event DeviceSent(fingerprint, m, a, (ge, gr));
+  out(c, (gr, cs, cp));
+  in(c, t: bitstring);
+  let x = aead_dec(k_recv, empty, t) in
+  if provisioning then event ProvisioningDone((ge, gr))
+  else (
+    event DeviceDone(fingerprint, m, a, (ge, gr));
+    new sent[psk, m, ge]: bitstring;
+    event DeviceSecret(fingerprint, sent);
+    out(c, aead_enc(k_send, empty, sent))
+  ).
+
+(* A device with its keys from a board ID, advertising marker a. The
+   attacker may photograph its QR code or learn its board ID. *)
+let Board(a: marker, supports_m2: bool) =
+  new board_id: bitstring;
+  let root = argon(board_id) in
+  let token = kdf(ctx_token, root) in
+  let s = kdf(ctx_static, root) in
+  let digest = kdf(ctx_kem_digest, kem_ek(kdf(ctx_kem, root))) in
+  let reserve = slh_pk(kdf(ctx_reserve, root)) in
+  let fingerprint = kdf(ctx_fingerprint, (exp(g, s), digest, reserve)) in
+  event Configured(fingerprint, a, supports_m2);
+  insert qr_code(token, fingerprint);
+  out(c, (a, kdf(ctx_handle, token)));
+  (
+    ! Device(fingerprint, kdf(ctx_psk, token), s, (digest, reserve), a,
+             supports_m2, false)
+  | (event TokenLeaked(fingerprint); out(c, token))
+  | (event BoardIdLeaked(fingerprint); out(c, board_id))
+  ).
+
+(* A client holding a QR code, matching the handle it hears. *)
+let Operator(implements_m2: bool) =
+  get qr_code(token, fingerprint) in
+  in(c, (a: marker, handle: bitstring));
+  if (a = m1 || a = m2) && handle = kdf(ctx_handle, token) then
+  Client(token, fingerprint, implements_m2, true, a).
+
+(* A device in provisioning mode: a public token, a static key and payload
+   at random, and a client that checks neither. *)
+let ProvisioningBoard(a: marker, supports_m2: bool) =
+  new s: bitstring;
+  new payload: bitstring;
+  new id: bitstring;
+  ! Device(id, kdf(ctx_psk, provisioning_token), s, payload, a, supports_m2,
+           true).
+
+let ProvisioningClient(implements_m2: bool) =
+  in(c, a: marker);
+  if a = m1 || a = m2 then
+  Client(provisioning_token, empty, implements_m2, false, a).
+
+(* The attacker picks each device's configuration and each client's. A
+   boolean it sends that is neither true nor false acts as false. *)
+let System =
+    ! (in(c, (a: marker, supports_m2: bool));
+       if a = m1 || (a = m2 && supports_m2) then Board(a, supports_m2))
+  | ! (in(c, implements_m2: bool); Operator(implements_m2))
+  | ! (in(c, a: marker); if a = m1 || a = m2 then ProvisioningBoard(a, true))
+  | ! (in(c, implements_m2: bool); ProvisioningClient(implements_m2)).

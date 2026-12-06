@@ -27,14 +27,19 @@ The responder's static key MUST be the device static key of [KEY](key-schedule.m
 
 The pre-shared key MUST be the pre-shared key of [KEY](key-schedule.md), at PSK position zero.
 
+The prologue MUST be two bytes: the version marker of [VER](version.md) the client connects under, then the version marker it read advertised.
+A device MUST take as the second byte the version marker it advertises.
+
 The first message MUST carry an empty payload.
-The second message MUST carry the KEM key digest of [KEY](key-schedule.md) as its payload, 32 bytes.
+The second message MUST carry as its payload the KEM key digest of [KEY](key-schedule.md), 32 bytes, followed by the device reserve public key of [KEY](key-schedule.md), 32 bytes.
 
 A device in [provisioning mode](overview.md#provisioning-mode) takes its static key and the payload of the second message from [PRV](provisioning/overview.md), and its pre-shared key from the provisioning token.
 
-Having read the second message, a client holding a QR code MUST compute the key fingerprint of [KEY](key-schedule.md) from the static key and the digest the device sent, and MUST compare it against the key fingerprint in the QR code.
+Having read the second message, a client holding a QR code MUST compute the key fingerprint of [KEY](key-schedule.md) from the static key, the digest and the reserve public key the device sent, and MUST compare it against the key fingerprint in the QR code.
 Where the two differ, the client MUST fail the handshake, and MUST NOT send anything further.
 The client MUST report that failure as it reports any other failed handshake.
+
+A device whose handshake with a client fails MUST end that client's connection.
 
 The handshake gives the session forward secrecy.
 
@@ -43,7 +48,8 @@ The security properties this upholds, and their limits, are specified in [SEC](s
 > [!NOTE]
 > The two credentials authenticate different things. The static key proves the device holds something derived from its own board ID, which nothing in the QR code yields. The pre-shared key proves the client read that device's code.
 > With the pre-shared key at position zero, a client without it fails at the first message, so the device runs no Diffie-Hellman for it and never sends it the static key.
-> The static key and the digest travel encrypted, so a listener without the pre-shared key sees neither.
+> The static key, the digest and the reserve public key travel encrypted, so a listener without the pre-shared key sees none of them.
+> The prologue enters the handshake hash that authenticates the first message, so a device that differs from the client on either marker fails that message and sends nothing.
 
 ## Send rate
 
@@ -85,8 +91,10 @@ The receiver MUST concatenate the chunks in the order they arrive and read messa
 > A client waits for each write with response to be acknowledged before the next, so a chunk far smaller than the link allows costs a round trip per few bytes, and what a client sends while the device is notifying heavily arrives seconds late.
 > A browser is told nothing of the ATT_MTU, which is why the device says it in the allocation, read once the link is up and its MTU exchanged.
 
+The client's byte stream MUST begin with the version marker it connects under, as one byte, ahead of the first handshake message.
+
 Within that byte stream, each Noise message, handshake or transport, MUST be prefixed with its length as two bytes, big-endian, giving the number of bytes that follow.
-A Noise message is at most 65535 bytes, including its 16-byte authentication tag.
+A Noise message is at most 65535 bytes, including any authentication tags.
 
 > [!NOTE]
 > A two-byte prefix expresses exactly the range a Noise message can occupy, so a receiver cannot be asked to buffer more than the maximum and needs no rule refusing one.

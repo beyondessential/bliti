@@ -98,7 +98,7 @@ A client MUST use the provisioning token in the same place when it connects to a
 
 A device in provisioning mode MUST generate its static key at random each time it starts.
 
-A device in provisioning mode MUST send, as the payload of the second handshake message of [CHN](../channel.md), 32 bytes generated at random.
+A device in provisioning mode MUST send, as the payload of the second handshake message of [CHN](../channel.md), 64 bytes generated at random.
 
 A client MUST NOT compare anything against a key fingerprint when it connects to a device in provisioning mode, and MUST NOT treat the handshake as authenticating the device.
 

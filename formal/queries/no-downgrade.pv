@@ -1,0 +1,8 @@
+(* A client implementing m2 completes under m1 only with a device
+   advertising m1. *)
+
+query f: bitstring, h: bitstring, b: bool;
+  event(ClientDone(f, m1, m1, true, h)) && event(Configured(f, m2, b))
+  ==> event(BoardIdLeaked(f)).
+
+process System

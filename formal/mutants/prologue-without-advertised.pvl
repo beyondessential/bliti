@@ -1,0 +1,6 @@
+(* A prologue binding only the marker in use. Loaded in place of
+   prologue.pvl, it must lose the downgrade queries: a client whose
+   advertisement was rewritten to the older marker then agrees with the
+   device on that marker. *)
+
+letfun prologue(m: marker, a: marker) = (m, m).

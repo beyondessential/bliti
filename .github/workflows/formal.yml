@@ -1,0 +1,53 @@
+name: Formal model
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - formal/**
+      - .workhorse/specs/channel.md
+      - .workhorse/specs/key-schedule.md
+      - .workhorse/specs/security.md
+      - .workhorse/specs/version.md
+      - .github/workflows/formal.yml
+  push:
+    branches:
+      - main
+    paths:
+      - formal/**
+      - .workhorse/specs/channel.md
+      - .workhorse/specs/key-schedule.md
+      - .workhorse/specs/security.md
+      - .workhorse/specs/version.md
+      - .github/workflows/formal.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  PROVERIF_VERSION: "2.05"
+  PROVERIF_SHA256: 4871f53c32ab4a04669a060c4886ba5d9080496963fb980a9a62d2c429ceabc4
+
+jobs:
+  proverif:
+    name: ProVerif
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ocaml-nox
+      # The source release's default build needs only the OCaml compiler; the opam package also
+      # builds the GUI, through a lablgtk that does not build on current OCaml.
+      - name: Build ProVerif
+        run: |
+          curl -fsSL -o proverif.tar.gz "https://bblanche.gitlabpages.inria.fr/proverif/proverif${PROVERIF_VERSION}.tar.gz"
+          echo "${PROVERIF_SHA256}  proverif.tar.gz" | sha256sum -c
+          tar xzf proverif.tar.gz --no-same-owner
+          cd "proverif${PROVERIF_VERSION}" && ./build -nointeract
+          echo "PROVERIF=$PWD/proverif" >>"$GITHUB_ENV"
+      - run: formal/check.sh

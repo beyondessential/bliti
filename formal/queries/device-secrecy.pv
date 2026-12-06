@@ -1,0 +1,7 @@
+(* What a device sends is read only by a holder of its presence token. *)
+
+query f: bitstring, s: bitstring;
+  event(DeviceSecret(f, s)) && attacker(s)
+  ==> event(TokenLeaked(f)) || event(BoardIdLeaked(f)).
+
+process System

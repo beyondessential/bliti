@@ -1,0 +1,4 @@
+(* A quantum adversary: an X25519 private key follows from its public key.
+   Loaded after noise.pvl. The hash functions, ML-KEM and SLH-DSA stand. *)
+
+reduc forall x: bitstring; dlog(exp(g, x)) = x.
