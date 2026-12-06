@@ -1,0 +1,236 @@
+(* The authenticated channel of CHN with the version negotiation of VER:
+   a Noise NXpsk0 handshake whose prologue binds the version marker the
+   client connects under and the marker the device advertises.
+
+   Two markers stand for any pair a device supports at once. Marker m2 runs
+   the same handshake as m1, which is the hard case: nothing but the
+   prologue tells the two apart. *)
+
+free c: channel.
+
+const m1, m2: marker.
+
+table qr_code(bitstring, bitstring).
+
+(* A device's key fingerprint stands for the device in every event. *)
+event Configured(bitstring, marker, bool).
+event TokenLeaked(bitstring).
+event BoardIdLeaked(bitstring).
+
+(* fingerprint, marker in use, advertised marker, ... *)
+event ClientStarted(bitstring, marker, marker, bitstring).
+event ClientDone(bitstring, marker, marker, bool, bitstring).
+event ClientSecret(bitstring, bitstring).
+event DeviceAccepted(bitstring, marker, marker, bitstring).
+event DeviceSent(bitstring, marker, marker, bitstring).
+event DeviceDone(bitstring, marker, marker, bitstring).
+event DeviceSecret(bitstring, bitstring).
+event ProvisioningDone(bitstring).
+
+(* The model is not vacuous: each way of completing a session is reachable.
+   These are expected to come back false. *)
+query f: bitstring, h: bitstring; event(DeviceDone(f, m1, m1, h)).
+query f: bitstring, h: bitstring; event(DeviceDone(f, m2, m2, h)).
+query f: bitstring, h: bitstring; event(DeviceDone(f, m1, m2, h)).
+query f: bitstring, h: bitstring; event(ClientDone(f, m2, m2, true, h)).
+query f: bitstring, h: bitstring; event(ClientDone(f, m1, m2, false, h)).
+query h: bitstring; event(ProvisioningDone(h)).
+
+(* What a client sends a device stays secret unless the device's board ID
+   is known. A photograph of its QR code is not enough. *)
+query f: bitstring, s: bitstring;
+  event(ClientSecret(f, s)) && attacker(s) ==> event(BoardIdLeaked(f)).
+
+(* The same, weakened to SEC's claim against a quantum adversary: only a
+   holder of the presence token reads a session. *)
+query f: bitstring, s: bitstring;
+  event(ClientSecret(f, s)) && attacker(s)
+  ==> event(TokenLeaked(f)) || event(BoardIdLeaked(f)).
+
+(* What a device sends is read only by a holder of its presence token. *)
+query f: bitstring, s: bitstring;
+  event(DeviceSecret(f, s)) && attacker(s)
+  ==> event(TokenLeaked(f)) || event(BoardIdLeaked(f)).
+
+(* A client that completes a handshake has spoken to the device whose QR
+   code it holds, under the same markers and transcript, once per session. *)
+query f: bitstring, m: marker, a: marker, n: bool, h: bitstring;
+  inj-event(ClientDone(f, m, a, n, h))
+  ==> inj-event(DeviceSent(f, m, a, h)) || event(BoardIdLeaked(f)).
+
+(* The marker a client heard advertised is the one the device advertises. *)
+query f: bitstring, m: marker, a: marker, n: bool, h: bitstring, s: bool;
+  event(ClientDone(f, m, a, n, h))
+  ==> event(Configured(f, a, s)) || event(BoardIdLeaked(f)).
+
+(* A device that completes a handshake has spoken to a client holding its
+   QR code, under the same markers and transcript. *)
+query f: bitstring, m: marker, a: marker, n: bool, h: bitstring;
+  inj-event(DeviceDone(f, m, a, h))
+  ==> inj-event(ClientDone(f, m, a, n, h))
+      || event(TokenLeaked(f)) || event(BoardIdLeaked(f)).
+
+(* A rewritten advertisement or marker fails at the first message: the
+   device goes no further than a client holding the code went. *)
+query f: bitstring, m: marker, a: marker, e: bitstring;
+  event(DeviceAccepted(f, m, a, e))
+  ==> event(ClientStarted(f, m, a, e))
+      || event(TokenLeaked(f)) || event(BoardIdLeaked(f)).
+
+(* No downgrade: a client implementing m2 completes under m1 only with a
+   device advertising m1. *)
+query f: bitstring, h: bitstring, s: bool;
+  event(ClientDone(f, m1, m2, true, h)) ==> event(BoardIdLeaked(f)).
+query f: bitstring, h: bitstring, s: bool;
+  event(ClientDone(f, m1, m1, true, h)) && event(Configured(f, m2, s))
+  ==> event(BoardIdLeaked(f)).
+
+(* A device advertising m2 completes under m1 only for a client that does
+   not implement m2. *)
+query f: bitstring, h: bitstring;
+  event(DeviceDone(f, m1, m2, h))
+  ==> event(ClientDone(f, m1, m2, false, h))
+      || event(TokenLeaked(f)) || event(BoardIdLeaked(f)).
+
+letfun prologue(m: marker, a: marker) = (m, a).
+
+(* The marker a client connects under: the highest it implements that is
+   not above the advertised one. *)
+letfun choose(a: marker, implements_m2: bool) =
+  if a = m2 && implements_m2 then m2 else m1.
+
+(* The initiator, up to and including the payload of the second message.
+   Returns the session keys and the transcript hash, or fails. *)
+let Client(token: bitstring, fingerprint: bitstring, implements_m2: bool,
+           check_fingerprint: bool, a: marker) =
+  let m = choose(a, implements_m2) in
+  let psk = kdf(ctx_psk, token) in
+  let h1 = hash(protocol_name, prologue(m, a)) in
+  let ck1 = hkdf1(protocol_name, psk) in
+  let h2 = hash(h1, hkdf2(protocol_name, psk)) in
+  new e: bitstring;
+  let ge = exp(g, e) in
+  let h3 = hash(h2, ge) in
+  let ck2 = hkdf1(ck1, ge) in
+  let k2 = hkdf2(ck1, ge) in
+  let c1 = aead_enc(k2, h3, empty) in
+  let h4 = hash(h3, c1) in
+  event ClientStarted(fingerprint, m, a, ge);
+  out(c, (m, ge, c1));
+  in(c, (gr: bitstring, cs: bitstring, cp: bitstring));
+  let h5 = hash(h4, gr) in
+  let ck3 = hkdf1(ck2, gr) in
+  let ck4 = hkdf1(ck3, exp(gr, e)) in
+  let k4 = hkdf2(ck3, exp(gr, e)) in
+  let spk = aead_dec(k4, h5, cs) in
+  let h6 = hash(h5, cs) in
+  let ck5 = hkdf1(ck4, exp(spk, e)) in
+  let k5 = hkdf2(ck4, exp(spk, e)) in
+  let (digest: bitstring, reserve: bitstring) = aead_dec(k5, h6, cp) in
+  let h7 = hash(h6, cp) in
+  let k_send = hkdf1(ck5, empty) in
+  let k_recv = hkdf2(ck5, empty) in
+  if check_fingerprint then (
+    if kdf(ctx_fingerprint, (spk, digest, reserve)) = fingerprint then
+    event ClientDone(fingerprint, m, a, implements_m2, h7);
+    new sent: bitstring;
+    event ClientSecret(fingerprint, sent);
+    out(c, aead_enc(k_send, empty, sent));
+    in(c, reply: bitstring);
+    let reply_plain = aead_dec(k_recv, empty, reply) in 0
+  ) else (
+    out(c, aead_enc(k_send, empty, empty))
+  ).
+
+(* The responder, from the first message to the first transport message. *)
+let Device(fingerprint: bitstring, psk: bitstring, s: bitstring,
+           payload: bitstring, a: marker, supports_m2: bool,
+           provisioning: bool) =
+  in(c, (m: marker, ge: bitstring, c1: bitstring));
+  if m = m1 || (m = m2 && supports_m2) then
+  let h1 = hash(protocol_name, prologue(m, a)) in
+  let ck1 = hkdf1(protocol_name, psk) in
+  let h2 = hash(h1, hkdf2(protocol_name, psk)) in
+  let h3 = hash(h2, ge) in
+  let ck2 = hkdf1(ck1, ge) in
+  let k2 = hkdf2(ck1, ge) in
+  if aead_dec(k2, h3, c1) = empty then
+  let h4 = hash(h3, c1) in
+  event DeviceAccepted(fingerprint, m, a, ge);
+  new er: bitstring;
+  let gr = exp(g, er) in
+  let h5 = hash(h4, gr) in
+  let ck3 = hkdf1(ck2, gr) in
+  let ck4 = hkdf1(ck3, exp(ge, er)) in
+  let k4 = hkdf2(ck3, exp(ge, er)) in
+  let cs = aead_enc(k4, h5, exp(g, s)) in
+  let h6 = hash(h5, cs) in
+  let ck5 = hkdf1(ck4, exp(ge, s)) in
+  let k5 = hkdf2(ck4, exp(ge, s)) in
+  let cp = aead_enc(k5, h6, payload) in
+  let h7 = hash(h6, cp) in
+  let k_recv = hkdf1(ck5, empty) in
+  let k_send = hkdf2(ck5, empty) in
+  event DeviceSent(fingerprint, m, a, h7);
+  out(c, (gr, cs, cp));
+  in(c, t: bitstring);
+  let x = aead_dec(k_recv, empty, t) in
+  if provisioning then event ProvisioningDone(h7)
+  else (
+    event DeviceDone(fingerprint, m, a, h7);
+    new sent: bitstring;
+    event DeviceSecret(fingerprint, sent);
+    out(c, aead_enc(k_send, empty, sent))
+  ).
+
+(* A device with its keys from a board ID, advertising marker a. The
+   attacker may photograph its QR code or learn its board ID. *)
+let Board(a: marker, supports_m2: bool) =
+  new board_id: bitstring;
+  let root = argon(board_id) in
+  let token = kdf(ctx_token, root) in
+  let s = kdf(ctx_static, root) in
+  let digest = kdf(ctx_kem_digest, kem_ek(kdf(ctx_kem, root))) in
+  let reserve = slh_pk(kdf(ctx_reserve, root)) in
+  let fingerprint = kdf(ctx_fingerprint, (exp(g, s), digest, reserve)) in
+  event Configured(fingerprint, a, supports_m2);
+  insert qr_code(token, fingerprint);
+  out(c, (a, kdf(ctx_handle, token)));
+  (
+    ! Device(fingerprint, kdf(ctx_psk, token), s, (digest, reserve), a,
+             supports_m2, false)
+  | (event TokenLeaked(fingerprint); out(c, token))
+  | (event BoardIdLeaked(fingerprint); out(c, board_id))
+  ).
+
+(* A client holding a QR code, matching the handle it hears. *)
+let Operator(implements_m2: bool) =
+  get qr_code(token, fingerprint) in
+  in(c, (a: marker, handle: bitstring));
+  if (a = m1 || a = m2) && handle = kdf(ctx_handle, token) then
+  Client(token, fingerprint, implements_m2, true, a).
+
+(* A device in provisioning mode: a public token, a static key and payload
+   at random, and a client that checks neither. *)
+let ProvisioningBoard(a: marker, supports_m2: bool) =
+  new s: bitstring;
+  new payload: bitstring;
+  new id: bitstring;
+  ! Device(id, kdf(ctx_psk, provisioning_token), s, payload, a, supports_m2,
+           true).
+
+let ProvisioningClient(implements_m2: bool) =
+  in(c, a: marker);
+  if a = m1 || a = m2 then
+  Client(provisioning_token, empty, implements_m2, false, a).
+
+process
+    ! Board(m1, false)
+  | ! Board(m1, true)
+  | ! Board(m2, true)
+  | ! Operator(false)
+  | ! Operator(true)
+  | ! ProvisioningBoard(m1, true)
+  | ! ProvisioningBoard(m2, true)
+  | ! ProvisioningClient(false)
+  | ! ProvisioningClient(true)
