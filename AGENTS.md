@@ -53,3 +53,4 @@ This one reverses at release rather than simply lapsing. Once devices are in the
 
 - Run `just setup` once to install what a build needs, then `just build` for the browser client. `just --list` shows the rest.
 - When writing or changing specs in `.workhorse/specs/` or plans in `.workhorse/plans/`, follow the spec and plan rules in [.workhorse/rules.md](.workhorse/rules.md).
+- `formal/` is a ProVerif model of the channel handshake, key schedule and version negotiation of CHN, KEY, VER and SEC. Keep it and those specs in step: a spec change to what the model covers updates the model, a model change that shows a gap updates the specs, and either runs `just formal`, updating `formal/expected/` only for a result the change means to move.

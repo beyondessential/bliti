@@ -92,3 +92,4 @@ A device MAY be told, by means outside this protocol, to advertise a lower versi
 
 > [!NOTE]
 > A client implementing only older markers still connects to a device advertising a newer one, but a chooser filtered on names finds a device only under a marker the client implements. Devices that support a new marker can advertise an older one until the clients in use implement the new one.
+> A host that recorded a device's name before the device changed the marker it advertises hands a client the old marker, so the first handshake after the change fails. The host takes the device's new name from that connection, and the next attempt succeeds.

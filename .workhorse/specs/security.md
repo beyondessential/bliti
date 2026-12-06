@@ -53,6 +53,12 @@ Someone holding a device's QR code, or a photograph of one, cannot complete a ha
 
 Upheld by the device static key of [KEY](key-schedule.md), whose private half descends from the board ID and appears in no QR code, by the key fingerprint, which no other key can be found to match, and by the handshake of [CHN](channel.md), which authenticates the device's key against the fingerprint.
 
+### A photograph does not open another operator's session
+
+Someone holding a device's QR code, or a photograph of one, cannot read or alter a session another client holds with that device.
+
+Upheld by the handshake of [CHN](channel.md), whose session keys depend on both ends' ephemeral keys and on the device static key, none of which the QR code yields.
+
 ### A session runs at the version the client chose
 
 An attacker cannot make a client and a device complete a handshake under a [version marker](overview.md#version-marker) other than the one the client chose from the marker the device advertises.
