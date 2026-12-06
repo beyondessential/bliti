@@ -1,0 +1,7 @@
+(* The marker a client heard advertised is the one the device advertises. *)
+
+query f: bitstring, m: marker, a: marker, n: bool, h: bitstring, b: bool;
+  event(ClientDone(f, m, a, n, h))
+  ==> event(Configured(f, a, b)) || event(BoardIdLeaked(f)).
+
+process System

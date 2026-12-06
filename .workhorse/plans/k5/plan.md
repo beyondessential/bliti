@@ -18,15 +18,15 @@
 - The client's marker is the highest it implements, reading the code's payload version, that is not above the advertised one (`version.rs`). With one marker defined that is always 1, so the choice is unit-tested over a synthetic marker table rather than the build's own.
 - The device's supported set is `version::markers()`; its advertised marker defaults to `VERSION_MARKER`, and an option on the device command picks a lower one it supports (VER's "MAY be told"), passed to both the advertisement and `accept_responder`.
 - A client hearing a marker above any it implements still reads the handle, because markers reading one payload version share the advertisement's layout. `Advertised::matches` stops reporting such a device as unsupported.
-- The ProVerif model in `formal/` checks the construction: secrecy, agreement on the transcript and both markers in each direction, and that a rewritten advertisement cannot push a client implementing the newer marker to the older one, under a classical and a quantum attacker. A copy whose prologue omits the advertised marker loses the downgrade queries, so the model can see the attack the binding stops.
+- The ProVerif model in `formal/` flattens Noise's HKDF chain into one function per key and drops the nonce, and indexes each fresh name by what tells sessions apart; without both, saturation does not finish. Each query is a model of its own over `channel.pvl`, since grouped queries do not finish either. It checks the construction: secrecy, agreement on the transcript and both markers in each direction, and that a rewritten advertisement cannot push a client implementing the newer marker to the older one, under a classical and a quantum attacker. A copy whose prologue omits the advertised marker loses the downgrade queries, so the model can see the attack the binding stops.
 
 ## Checklist
 
 ### Formal model (`formal/`)
 
 - [x] Model the handshake, key schedule, two markers, leaks of the token and board ID, and provisioning
-- [ ] A runner that checks each configuration's results against recorded expected results, and a `just formal` recipe
-- [ ] Record how to get ProVerif: the opam package needs lablgtk, which fails to build on OCaml 5; the source tarball's `./build -nointeract` builds without it
+- [x] A runner proving each query as its own process under each configuration, against recorded expected results, and a `just formal` recipe
+- [x] Record how to get ProVerif: the opam package needs lablgtk, which fails to build on OCaml 5; the source tarball's `./build -nointeract` builds without it
 
 ### Reserve key (`key_schedule.rs`, `provisioning.rs`)
 

@@ -1,0 +1,7 @@
+(* What a client sends a device stays secret unless the device's board ID
+   is known. A photograph of its QR code is not enough. *)
+
+query f: bitstring, s: bitstring;
+  event(ClientSecret(f, s)) && attacker(s) ==> event(BoardIdLeaked(f)).
+
+process System

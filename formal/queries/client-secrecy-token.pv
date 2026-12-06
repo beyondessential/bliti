@@ -1,0 +1,8 @@
+(* What a client sends a device is read only by a holder of the device's
+   presence token: SEC's claim against a quantum adversary. *)
+
+query f: bitstring, s: bitstring;
+  event(ClientSecret(f, s)) && attacker(s)
+  ==> event(TokenLeaked(f)) || event(BoardIdLeaked(f)).
+
+process System

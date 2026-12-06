@@ -1,0 +1,9 @@
+(* A client that completes a handshake has spoken to the device whose QR
+   code it holds, under the same markers and ephemeral keys, once per
+   session. *)
+
+query f: bitstring, m: marker, a: marker, n: bool, h: bitstring;
+  inj-event(ClientDone(f, m, a, n, h))
+  ==> inj-event(DeviceSent(f, m, a, h)) || event(BoardIdLeaked(f)).
+
+process System

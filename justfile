@@ -177,5 +177,9 @@ test-web: build-wasm
 clippy:
 	cargo clippy --all-targets --all-features
 
+# Prove the ProVerif model of the channel handshake and compare against the recorded results.
+formal:
+	formal/check.sh
+
 fmt:
 	cargo fmt

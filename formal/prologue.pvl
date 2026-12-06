@@ -1,0 +1,4 @@
+(* The Noise prologue of CHN: the version marker the client connects under,
+   then the marker it read advertised. Loaded after noise.pvl. *)
+
+letfun prologue(m: marker, a: marker) = (m, a).

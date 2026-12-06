@@ -1,0 +1,10 @@
+(* A rewritten advertisement or marker fails at the first message: a device
+   goes no further than a client holding its code went. A device in
+   provisioning mode accepts anyone, its token being public. *)
+
+query f: bitstring, m: marker, a: marker, e: bitstring;
+  event(DeviceAccepted(f, m, a, e, false))
+  ==> event(ClientStarted(f, m, a, e))
+      || event(TokenLeaked(f)) || event(BoardIdLeaked(f)).
+
+process System

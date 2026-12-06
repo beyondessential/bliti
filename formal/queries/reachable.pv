@@ -1,0 +1,11 @@
+(* The model is not vacuous: each way of completing a session is reachable,
+   so each query is expected to come back false. *)
+
+query f: bitstring, h: bitstring; event(DeviceDone(f, m1, m1, h)).
+query f: bitstring, h: bitstring; event(DeviceDone(f, m2, m2, h)).
+query f: bitstring, h: bitstring; event(DeviceDone(f, m1, m2, h)).
+query f: bitstring, h: bitstring; event(ClientDone(f, m2, m2, true, h)).
+query f: bitstring, h: bitstring, n: bool; event(ClientDone(f, m1, m2, n, h)).
+query h: bitstring; event(ProvisioningDone(h)).
+
+process System

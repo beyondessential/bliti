@@ -1,0 +1,9 @@
+(* A device advertising m2 completes under m1 only for a client that heard
+   m2 and chose m1, which by its choice is one that does not implement m2. *)
+
+query f: bitstring, h: bitstring, n: bool;
+  event(DeviceDone(f, m1, m2, h))
+  ==> event(ClientDone(f, m1, m2, n, h))
+      || event(TokenLeaked(f)) || event(BoardIdLeaked(f)).
+
+process System
