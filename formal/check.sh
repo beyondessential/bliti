@@ -6,11 +6,13 @@
 # `./build -nointeract`.
 #
 # Every query runs as its own process, as many at once as there are processors. The slowest take
-# some minutes.
+# some minutes; one still running after FORMAL_TIMEOUT seconds (default 1800) is stopped and fails,
+# since a query whose saturation does not finish never will.
 set -euo pipefail
 
 cd "$(dirname "$0")"
 export PROVERIF=${PROVERIF:-proverif}
+export FORMAL_TIMEOUT=${FORMAL_TIMEOUT:-1800}
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 export out
@@ -34,9 +36,12 @@ done | xargs -P "$(nproc)" -I{} bash -c '
 		args+=(-lib "$lib")
 	done
 	log="$out/$name.$(basename "$query" .pv).log"
-	"$PROVERIF" "${args[@]}" "$query" >"$log" 2>&1 || true
+	status=0
+	timeout "$FORMAL_TIMEOUT" "$PROVERIF" "${args[@]}" "$query" >"$log" 2>&1 || status=$?
 	grep "^RESULT" "$log" | sed "s|^RESULT|$(basename "$query" .pv):|" >"$log.results" || true
-	if ! [ -s "$log.results" ]; then
+	if [ "$status" = 124 ]; then
+		echo "$(basename "$query" .pv): timed out after ${FORMAL_TIMEOUT}s" >>"$log.results"
+	elif ! [ -s "$log.results" ]; then
 		echo "$(basename "$query" .pv): no result" >"$log.results"
 		grep -m1 -i error "$log" >>"$log.results" || true
 	fi
