@@ -38,7 +38,10 @@ done | xargs -P "$(nproc)" -I{} bash -c '
 	log="$out/$name.$(basename "$query" .pv).log"
 	status=0
 	timeout "$FORMAL_TIMEOUT" "$PROVERIF" "${args[@]}" "$query" >"$log" 2>&1 || status=$?
-	grep "^RESULT" "$log" | sed "s|^RESULT|$(basename "$query" .pv):|" >"$log.results" || true
+	# ProVerif gives the variables of a query numeric suffixes that move whenever the model gains or
+	# loses a name, so those are dropped, leaving the verdict and the query as written.
+	grep "^RESULT" "$log" |
+		sed -E "s|^RESULT|$(basename "$query" .pv):|; s/\b([A-Za-z]+)_[0-9]+\b/\1/g" >"$log.results" || true
 	if [ "$status" = 124 ]; then
 		echo "$(basename "$query" .pv): timed out after ${FORMAL_TIMEOUT}s" >>"$log.results"
 	elif ! [ -s "$log.results" ]; then

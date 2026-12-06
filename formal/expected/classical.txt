@@ -1,10 +1,10 @@
-advertised-marker: event(ClientDone(f,m_4,a_4,n,h)) ==> event(Configured(f,a_4,b)) || event(BoardIdLeaked(f)) is true.
-client-agreement: inj-event(ClientDone(f,m_4,a_4,n,h)) ==> inj-event(DeviceSent(f,m_4,a_4,h)) || event(BoardIdLeaked(f)) is true.
-client-secrecy-token: event(ClientSecret(f,s_3)) && attacker(s_3) ==> event(TokenLeaked(f)) || event(BoardIdLeaked(f)) is true.
-client-secrecy: event(ClientSecret(f,s_3)) && attacker(s_3) ==> event(BoardIdLeaked(f)) is true.
-device-agreement: inj-event(DeviceDone(f,m_4,a_4,h)) ==> inj-event(ClientDone(f,m_4,a_4,n,h)) || event(TokenLeaked(f)) || event(BoardIdLeaked(f)) is true.
-device-secrecy: event(DeviceSecret(f,s_3)) && attacker(s_3) ==> event(TokenLeaked(f)) || event(BoardIdLeaked(f)) is true.
-first-message: event(DeviceAccepted(f,m_4,a_4,e_2,false)) ==> event(ClientStarted(f,m_4,a_4,e_2)) || event(TokenLeaked(f)) || event(BoardIdLeaked(f)) is true.
+advertised-marker: event(ClientDone(f,m,a,n,h)) ==> event(Configured(f,a,b)) || event(BoardIdLeaked(f)) is true.
+client-agreement: inj-event(ClientDone(f,m,a,n,h)) ==> inj-event(DeviceSent(f,m,a,h)) || event(BoardIdLeaked(f)) is true.
+client-secrecy-token: event(ClientSecret(f,s)) && attacker(s) ==> event(TokenLeaked(f)) || event(BoardIdLeaked(f)) is true.
+client-secrecy: event(ClientSecret(f,s)) && attacker(s) ==> event(BoardIdLeaked(f)) is true.
+device-agreement: inj-event(DeviceDone(f,m,a,h)) ==> inj-event(ClientDone(f,m,a,n,h)) || event(TokenLeaked(f)) || event(BoardIdLeaked(f)) is true.
+device-secrecy: event(DeviceSecret(f,s)) && attacker(s) ==> event(TokenLeaked(f)) || event(BoardIdLeaked(f)) is true.
+first-message: event(DeviceAccepted(f,m,a,e,false)) ==> event(ClientStarted(f,m,a,e)) || event(TokenLeaked(f)) || event(BoardIdLeaked(f)) is true.
 no-downgrade-token: event(ClientDone(f,m1,m1,true,h)) && event(Configured(f,m2,b)) ==> event(TokenLeaked(f)) || event(BoardIdLeaked(f)) is true.
 no-downgrade: event(ClientDone(f,m1,m1,true,h)) && event(Configured(f,m2,b)) ==> event(BoardIdLeaked(f)) is true.
 older-marker-only-for-older-clients: event(DeviceDone(f,m1,m2,h)) ==> event(ClientDone(f,m1,m2,n,h)) || event(TokenLeaked(f)) || event(BoardIdLeaked(f)) is true.
