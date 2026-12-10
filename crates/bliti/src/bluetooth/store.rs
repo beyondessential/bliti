@@ -1,0 +1,102 @@
+//! Where whether Bluetooth is off, and the window open now, are kept (BTC, "On and off").
+//!
+//! Whether Bluetooth is off is kept on the system disk, so it outlasts a reboot and a loss of power,
+//! and a reprovision, which writes the disk afresh, brings the device back on. The window is kept
+//! under `/run`, as the milliseconds since boot it was opened at, so it outlasts a restart of bliti
+//! and a reboot clears it.
+
+use std::{
+	fs, io,
+	io::Write,
+	path::{Path, PathBuf},
+};
+
+use serde::{Deserialize, Serialize};
+
+/// Where whether Bluetooth is off is kept.
+pub const STATE_PATH: &str = "/var/lib/bliti/bluetooth.json";
+
+/// Where the window open now is kept.
+pub const WINDOW_PATH: &str = "/run/bliti/bluetooth-window.json";
+
+/// The two files.
+#[derive(Debug, Clone)]
+pub struct Store {
+	state: PathBuf,
+	window: PathBuf,
+}
+
+#[derive(Serialize, Deserialize)]
+struct StateFile {
+	on: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+struct WindowFile {
+	/// Milliseconds since boot when the press that opened or last restarted the window came.
+	opened: u64,
+}
+
+impl Store {
+	pub fn new(state: impl Into<PathBuf>, window: impl Into<PathBuf>) -> Self {
+		Self {
+			state: state.into(),
+			window: window.into(),
+		}
+	}
+
+	/// The files the daemon keeps.
+	pub fn system() -> Self {
+		Self::new(STATE_PATH, WINDOW_PATH)
+	}
+
+	/// Whether Bluetooth is on, which it is where it has never been turned off.
+	pub fn on(&self) -> io::Result<bool> {
+		match fs::read(&self.state) {
+			Ok(bytes) => serde_json::from_slice::<StateFile>(&bytes)
+				.map(|file| file.on)
+				.map_err(io::Error::other),
+			Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(true),
+			Err(err) => Err(err),
+		}
+	}
+
+	/// Keep whether Bluetooth is on.
+	pub fn set_on(&self, on: bool) -> io::Result<()> {
+		write_atomically(&self.state, &StateFile { on })
+	}
+
+	/// When the window open now was opened, where one is.
+	pub fn window(&self) -> io::Result<Option<u64>> {
+		match fs::read(&self.window) {
+			Ok(bytes) => serde_json::from_slice::<WindowFile>(&bytes)
+				.map(|file| Some(file.opened))
+				.map_err(io::Error::other),
+			Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+			Err(err) => Err(err),
+		}
+	}
+
+	/// Keep the window open now, or that none is.
+	pub fn set_window(&self, opened: Option<u64>) -> io::Result<()> {
+		match opened {
+			Some(opened) => write_atomically(&self.window, &WindowFile { opened }),
+			None => match fs::remove_file(&self.window) {
+				Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
+				_ => Ok(()),
+			},
+		}
+	}
+}
+
+/// Write `value` to `path` so that a reader finds the old file or the new one, never a torn one, and
+/// the new one survives a loss of power once this returns.
+fn write_atomically(path: &Path, value: &impl Serialize) -> io::Result<()> {
+	let directory = path.parent().unwrap_or(Path::new("."));
+	fs::create_dir_all(directory)?;
+	let mut file = tempfile::NamedTempFile::new_in(directory)?;
+	file.write_all(&serde_json::to_vec(value).map_err(io::Error::other)?)?;
+	file.as_file().sync_all()?;
+	file.persist(path).map_err(|err| err.error)?;
+	fs::File::open(directory)?.sync_all()
+}

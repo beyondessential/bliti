@@ -1,0 +1,352 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use bliti_core::channel::envelope::read;
+use futures::FutureExt;
+use tokio_util::compat::TokioAsyncReadCompatExt;
+
+use super::*;
+use crate::power::{Act as PowerAct, System};
+
+/// A clock that stands still until moved.
+fn clock(start: u64) -> (Clock, Arc<AtomicU64>) {
+	let now = Arc::new(AtomicU64::new(start));
+	let reading = now.clone();
+	(Arc::new(move || reading.load(Ordering::SeqCst)), now)
+}
+
+struct Nothing;
+
+impl System for Nothing {
+	fn carry_out(&self, _: PowerAct) -> anyhow::Result<()> {
+		Ok(())
+	}
+}
+
+fn controller() -> Controller {
+	Controller::new(
+		vec![PowerAct::Reboot],
+		Arc::new(Nothing),
+		Box::new(|| Box::pin(async {})),
+	)
+}
+
+struct Rig {
+	_directory: tempfile::TempDir,
+	store: Store,
+	controller: Controller,
+	now: Arc<AtomicU64>,
+	clock: Clock,
+}
+
+impl Rig {
+	fn new() -> Self {
+		let directory = tempfile::tempdir().unwrap();
+		let store = Store::new(
+			directory.path().join("lib/bluetooth.json"),
+			directory.path().join("run/window.json"),
+		);
+		let (clock, now) = clock(1_000_000);
+		Self {
+			_directory: directory,
+			store,
+			controller: controller(),
+			now,
+			clock,
+		}
+	}
+
+	fn load(&self) -> Bluetooth {
+		Bluetooth::load(
+			self.store.clone(),
+			self.controller.clone(),
+			self.clock.clone(),
+		)
+	}
+
+	fn advance(&self, by: Duration) {
+		self.now.fetch_add(by.as_millis() as u64, Ordering::SeqCst);
+	}
+}
+
+const MINUTE: Duration = Duration::from_secs(60);
+
+fn off(window: Option<u64>) -> State {
+	State { on: false, window }
+}
+
+/// A device whose Bluetooth has never been turned off holds it on (BTC, "On and off").
+#[tokio::test]
+async fn bluetooth_is_on_until_turned_off() {
+	let rig = Rig::new();
+	let bluetooth = rig.load();
+	assert_eq!(
+		bluetooth.state(),
+		State {
+			on: true,
+			window: None
+		}
+	);
+	assert_eq!(bluetooth.state().acts(), vec![Act::TurnOff]);
+}
+
+/// Turning off is kept across a restart, and takes the slot a power act would (BTC, "On and
+/// off").
+#[tokio::test]
+async fn turning_off_is_kept() {
+	let rig = Rig::new();
+	let _session = rig.controller.session();
+	let bluetooth = rig.load();
+	assert_eq!(
+		bluetooth.ask("turn-off", &Peer::default()),
+		Ok(Act::TurnOff)
+	);
+	assert_eq!(bluetooth.state(), off(None));
+	assert_eq!(rig.load().state(), off(None));
+	assert_eq!(rig.controller.busy(), Some(TURNED_OFF));
+}
+
+/// Turning off during a window ends the window (BTC, "Turning off").
+#[tokio::test]
+async fn turning_off_during_a_window_ends_it() {
+	let rig = Rig::new();
+	rig.store.set_on(false).unwrap();
+	let _session = rig.controller.session();
+	let bluetooth = rig.load();
+	bluetooth.press();
+	assert_eq!(
+		bluetooth.ask("turn-off", &Peer::default()),
+		Ok(Act::TurnOff)
+	);
+	assert_eq!(bluetooth.state(), off(None));
+	assert_eq!(rig.store.window().unwrap(), None);
+}
+
+/// A press while on is ignored; one while off opens a window that a later press restarts, and the
+/// window is kept across a restart of bliti (BTC, "The window").
+#[tokio::test]
+async fn a_press_opens_and_restarts_a_window_only_while_off() {
+	let rig = Rig::new();
+	rig.store.set_on(true).unwrap();
+	let bluetooth = rig.load();
+	bluetooth.press();
+	assert_eq!(bluetooth.state().window, None);
+
+	rig.store.set_on(false).unwrap();
+	let bluetooth = rig.load();
+	assert!(!bluetooth.state().on_air());
+	bluetooth.press();
+	let opened = rig.now.load(Ordering::SeqCst);
+	assert_eq!(bluetooth.state(), off(Some(opened)));
+	assert_eq!(bluetooth.state().acts(), vec![Act::TurnOff, Act::TurnOn]);
+
+	rig.advance(3 * MINUTE);
+	bluetooth.press();
+	let restarted = rig.now.load(Ordering::SeqCst);
+	assert_eq!(bluetooth.state(), off(Some(restarted)));
+	assert_eq!(
+		rig.load().state(),
+		off(Some(restarted)),
+		"kept across a restart"
+	);
+
+	rig.advance(WINDOW);
+	assert_eq!(
+		rig.load().state(),
+		off(None),
+		"a window run out while stopped is let go"
+	);
+	assert_eq!(rig.store.window().unwrap(), None);
+}
+
+/// A window that runs out ends every connection with cause `window-ended`, and takes the device off
+/// the air (BTC, "The window").
+#[tokio::test(start_paused = true)]
+async fn a_window_that_runs_out_goes_away() {
+	let rig = Rig::new();
+	rig.store.set_on(false).unwrap();
+	// The window's timer sleeps on the runtime's clock, so the device's clock follows it here.
+	let start = tokio::time::Instant::now();
+	let clock: Clock = Arc::new(move || start.elapsed().as_millis() as u64);
+	let bluetooth = Bluetooth::load(rig.store.clone(), rig.controller.clone(), clock);
+	let mut feed = rig.controller.feed();
+	tokio::spawn(bluetooth.clone().keep_window());
+	bluetooth.press();
+
+	tokio::time::sleep(WINDOW - MINUTE).await;
+	assert!(bluetooth.state().on_air());
+	assert_eq!(feed.going().now_or_never(), None);
+
+	// Looked at before going away gives up waiting on this feed and lets the slot go.
+	tokio::time::sleep(MINUTE + Duration::from_millis(500)).await;
+	assert_eq!(bluetooth.state(), off(None));
+	assert_eq!(feed.going().now_or_never(), Some(WINDOW_ENDED));
+}
+
+/// A window is not ended early, nor one a later press has replaced.
+#[tokio::test]
+async fn only_a_window_whose_time_is_up_ends() {
+	let rig = Rig::new();
+	rig.store.set_on(false).unwrap();
+	let bluetooth = rig.load();
+	bluetooth.press();
+	let first = bluetooth.state().window.unwrap();
+	rig.advance(WINDOW - MINUTE);
+	bluetooth.end_window(first);
+	assert_eq!(bluetooth.state().window, Some(first));
+
+	bluetooth.press();
+	rig.advance(2 * MINUTE);
+	bluetooth.end_window(first);
+	assert!(bluetooth.state().window.is_some());
+}
+
+/// Acts not listed are refused at the selector, and turning on during a window ends the window and
+/// holds Bluetooth on (BTC, "The exchange", "Turning on").
+#[tokio::test]
+async fn acts_are_refused_unless_listed() {
+	let rig = Rig::new();
+	let bluetooth = rig.load();
+	let refused = bluetooth.ask("turn-on", &Peer::default()).unwrap_err();
+	assert_eq!(refused.at, "$['act']");
+	assert_eq!(
+		bluetooth.ask("hibernate", &Peer::default()).unwrap_err().at,
+		"$['act']"
+	);
+
+	rig.store.set_on(false).unwrap();
+	let bluetooth = rig.load();
+	assert_eq!(
+		bluetooth.ask("turn-off", &Peer::default()).unwrap_err().at,
+		"$['act']"
+	);
+	bluetooth.press();
+	assert_eq!(bluetooth.ask("turn-on", &Peer::default()), Ok(Act::TurnOn));
+	assert_eq!(
+		bluetooth.state(),
+		State {
+			on: true,
+			window: None
+		}
+	);
+	assert_eq!(rig.store.window().unwrap(), None);
+	assert!(rig.load().state().on);
+}
+
+/// A Bluetooth act asked for while a power act is under way is refused at the whole message (BTC).
+#[tokio::test]
+async fn a_power_act_under_way_refuses_bluetooth_acts() {
+	let rig = Rig::new();
+	let _session = rig.controller.session();
+	let bluetooth = rig.load();
+	rig.controller
+		.take(Going {
+			act: Away::Power(PowerAct::Reboot),
+			cause: Cause::ManualControl,
+		})
+		.unwrap();
+	let refused = bluetooth.ask("turn-off", &Peer::default()).unwrap_err();
+	assert_eq!(refused.at, "$");
+	assert_eq!(refused.reason, "the device is already rebooting");
+	assert!(bluetooth.state().on, "nothing changed");
+}
+
+/// A change the device cannot keep is refused at the whole message and not made (BTC).
+#[tokio::test]
+async fn a_change_that_cannot_be_kept_is_refused() {
+	let directory = tempfile::tempdir().unwrap();
+	// A directory where the file should be cannot be replaced by one.
+	std::fs::create_dir_all(directory.path().join("bluetooth.json/inside")).unwrap();
+	let (clock, _) = clock(0);
+	let controller = controller();
+	let bluetooth = Bluetooth::load(
+		Store::new(
+			directory.path().join("bluetooth.json/inside"),
+			directory.path().join("window.json"),
+		),
+		controller.clone(),
+		clock,
+	);
+	let refused = bluetooth.ask("turn-off", &Peer::default()).unwrap_err();
+	assert_eq!(refused.at, "$");
+	assert!(bluetooth.state().on);
+	assert_eq!(controller.busy(), None, "the slot is let go");
+}
+
+/// The device reports whether Bluetooth is on, and the window's time left stamped with its press
+/// (NFO, "Bluetooth").
+#[tokio::test]
+async fn the_feed_reports_bluetooth_and_the_window() {
+	let rig = Rig::new();
+	let entries = rig.load().entries(5);
+	assert_eq!(entries.len(), 1);
+	assert_eq!(entries[0].name, "bluetooth");
+	assert_eq!(entries[0].value, Some(serde_json::json!("on")));
+	assert_eq!(entries[0].status(), Some("passed"));
+
+	rig.store.set_on(false).unwrap();
+	let bluetooth = rig.load();
+	bluetooth.press();
+	let opened = bluetooth.state().window.unwrap();
+	let entries = bluetooth.entries(opened + 30_000);
+	assert_eq!(entries[0].value, Some(serde_json::json!("off")));
+	assert_eq!(entries[0].status(), Some("warning"));
+	assert_eq!(entries[1].name, "bluetooth-window-left");
+	assert_eq!(entries[1].at, opened);
+	assert_eq!(entries[1].value, Some(serde_json::json!(600.0)));
+}
+
+/// The next message on `client`.
+async fn next(client: &mut (impl futures::AsyncRead + Unpin)) -> Message {
+	let raw = tokio::time::timeout(Duration::from_secs(1), read_message(client))
+		.await
+		.unwrap()
+		.unwrap()
+		.unwrap();
+	match read::<Message>(&raw).unwrap() {
+		Reading::Message(message) => message,
+		other => panic!("{other:?}"),
+	}
+}
+
+fn acts(names: &[&str]) -> Message {
+	Message::BluetoothActs {
+		acts: names.iter().map(|&name| name.to_owned()).collect(),
+	}
+}
+
+/// The stream lists the acts, sends them again when they change, and accepts an act it listed
+/// (BTC, "The exchange").
+#[tokio::test]
+async fn the_stream_lists_acts_and_follows_changes() {
+	let rig = Rig::new();
+	rig.store.set_on(false).unwrap();
+	let bluetooth = rig.load();
+	let (client, device) = tokio::io::duplex(1 << 14);
+	let serving = {
+		let bluetooth = bluetooth.clone();
+		tokio::spawn(async move {
+			let mut device = device.compat();
+			serve(&mut device, &bluetooth, &Peer::default()).await
+		})
+	};
+	let mut client = client.compat();
+
+	assert_eq!(next(&mut client).await, acts(&[]));
+	bluetooth.press();
+	assert_eq!(next(&mut client).await, acts(&["turn-off", "turn-on"]));
+
+	let ask = Message::BluetoothAct {
+		act: "turn-on".to_owned(),
+	};
+	write_message(&mut client, &ask.to_json()).await.unwrap();
+	let seen = [next(&mut client).await, next(&mut client).await];
+	assert!(seen.contains(&Message::BluetoothAccepted));
+	assert!(seen.contains(&acts(&["turn-off"])));
+
+	write_message(&mut client, &ask.to_json()).await.unwrap();
+	assert!(matches!(
+		next(&mut client).await,
+		Message::CannotAct { at, .. } if at == "$['act']"
+	));
+	serving.abort();
+}

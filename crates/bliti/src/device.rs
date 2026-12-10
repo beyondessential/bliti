@@ -1,7 +1,7 @@
 //! The daemon: advertising, the GATT server, and the sessions they let a client open.
 //!
 //! This and provisioning mode are the only modules that talk to BlueZ. Behaviour is specified in
-//! ADV and CHN.
+//! ADV and CHN, and when the device is on the air at all by BTC.
 
 use std::{path::Path, sync::Arc};
 
@@ -25,6 +25,7 @@ use self::{
 };
 use crate::{
 	NetworkBackend,
+	bluetooth::{self, Bluetooth},
 	facts::{Supply, case::Case, curve},
 	gatt::InboundSink,
 	identity,
@@ -105,6 +106,15 @@ pub async fn run(
 		.context("naming the adapter after the local name")?;
 
 	let controller = controller(&adapter).await;
+	let bluetooth = Bluetooth::load(
+		bluetooth::Store::system(),
+		controller.clone(),
+		Arc::new(crate::facts::Facts::since_boot),
+	);
+	let _window = AbortOnDrop(tokio::spawn(bluetooth.clone().keep_window()).abort_handle());
+	let _button = AbortOnDrop(
+		tokio::spawn(bluetooth.clone().watch(crate::provision::button::user())).abort_handle(),
+	);
 
 	let sink = InboundSink::default();
 	// A legacy controller stops advertising the instant a client connects and does not resume by
@@ -141,6 +151,8 @@ pub async fn run(
 			tracing::warn!(%err, path = %socket.display(), "cannot listen for the command line; `bliti battery-curve` will change the curve file behind this daemon's back");
 		})
 		.ok();
+	// Taken before the sessions' factory takes the handle, so the advertising loop can follow it.
+	let mut air = bluetooth.changes();
 	let slots = Arc::new(Slots::new(slot::COUNT));
 	let events: Events = {
 		let readvertise = readvertise.clone();
@@ -169,7 +181,13 @@ pub async fn run(
 				let tailscale = tailscale.clone();
 				let tamanu = tamanu.clone();
 				let case = case.clone();
+				let bluetooth = bluetooth.clone();
 				async move {
+					// spec: BTC no connection is taken while Bluetooth is off and no window is open
+					if !bluetooth.state().on_air() {
+						tracing::info!("Bluetooth is off; dropping the connection");
+						return Ok(());
+					}
 					session::run(
 						transport,
 						&keys,
@@ -180,6 +198,7 @@ pub async fn run(
 						tailscale,
 						tamanu,
 						case,
+						bluetooth,
 					)
 					.await
 				}
@@ -195,6 +214,19 @@ pub async fn run(
 	let mut shutdown = std::pin::pin!(shutdown());
 	let mut backoff = ADVERTISE_RETRY;
 	loop {
+		// spec: BTC nothing is advertised while Bluetooth is off and no window is open
+		if !air.borrow_and_update().on_air() {
+			tracing::info!("Bluetooth is off; not advertising");
+			tokio::select! {
+				() = async { let _ = air.wait_for(|state| state.on_air()).await; } => {}
+				result = &mut shutdown => {
+					result?;
+					stop(&adapter, None).await;
+					return Ok(());
+				}
+			}
+			continue;
+		}
 		let registered = match adapter
 			.advertise(advertisement(advertised.to_local_name()))
 			.await
@@ -229,6 +261,9 @@ pub async fn run(
 			// advertisement and register it afresh, which resumes it.
 			_ = readvertise.notified() => {
 				tracing::info!("a session opened or ended; resuming advertising");
+			}
+			() = async { let _ = air.wait_for(|state| !state.on_air()).await; } => {
+				tracing::info!("going off the air");
 			}
 			result = &mut shutdown => {
 				result?;

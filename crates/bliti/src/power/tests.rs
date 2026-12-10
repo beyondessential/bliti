@@ -69,10 +69,11 @@ fn every_act_has_one_wire_name() {
 fn every_cause_has_its_wire_name() {
 	assert_eq!(Cause::ManualControl.name(), "manual-control");
 	assert_eq!(Cause::LowBattery.name(), "low-battery");
+	assert_eq!(Cause::WindowEnded.name(), "window-ended");
 }
 
 const MANUAL: fn(Act) -> Going = |act| Going {
-	act,
+	act: Away::Power(act),
 	cause: Cause::ManualControl,
 };
 
@@ -84,7 +85,7 @@ fn cannot(at: &str, reason: &str) -> CannotAct {
 }
 
 const LOW_BATTERY: Going = Going {
-	act: Act::PowerOff,
+	act: Away::Power(Act::PowerOff),
 	cause: Cause::LowBattery,
 };
 
@@ -296,4 +297,55 @@ async fn the_run_is_recorded_before_going_away_and_only_when_begun() {
 	assert_eq!(already.ask("reboot", &Peer::default()), Ok(Act::Reboot));
 	assert!(already.low_battery(|| ran = true).is_err());
 	assert!(!ran);
+}
+
+const BLUETOOTH_OFF: Going = Going {
+	act: Away::BluetoothOff,
+	cause: Cause::ManualControl,
+};
+
+/// Turning Bluetooth off goes away as an act does, carries no act out, and leaves the device taking
+/// acts and sessions again once every connection has ended (BTC, "Ending every connection").
+#[tokio::test]
+async fn bluetooth_off_goes_away_then_lets_the_slot_go() {
+	let (controller, steps) = controller(vec![Act::Reboot], false);
+	let mut feed = controller.feed();
+	let mut session = controller.session();
+	controller.take(BLUETOOTH_OFF).unwrap();
+	controller.go(BLUETOOTH_OFF);
+
+	assert_eq!(feed.going().await, BLUETOOTH_OFF);
+	assert_eq!(BLUETOOTH_OFF.act.name(), "bluetooth-off");
+	feed.told();
+	tokio::time::timeout(Duration::from_secs(1), session.ending())
+		.await
+		.expect("every session ends once every feed is told");
+	drop(session);
+	assert_eq!(until(&steps, 1).await, vec![Step::Ended]);
+	tokio::time::sleep(Duration::from_millis(50)).await;
+	assert_eq!(steps.lock().unwrap().len(), 1, "nothing is carried out");
+
+	assert_eq!(controller.busy(), None);
+	let mut later = controller.session();
+	let ending = tokio::time::timeout(Duration::from_millis(100), later.ending()).await;
+	assert!(ending.is_err(), "a session opened afterwards is left alone");
+	assert_eq!(controller.ask("reboot", &Peer::default()), Ok(Act::Reboot));
+}
+
+/// A power act asked for while Bluetooth is being turned off is refused at the whole message, and a
+/// Bluetooth act cannot take the slot while a power act holds it (CTL, BTC).
+#[tokio::test]
+async fn power_and_bluetooth_acts_refuse_each_other() {
+	let (turning_off, _) = controller(vec![Act::Reboot], false);
+	let _session = turning_off.session();
+	turning_off.take(BLUETOOTH_OFF).unwrap();
+	assert_eq!(
+		turning_off.ask("reboot", &Peer::default()),
+		Err(cannot("$", "the device is already turning Bluetooth off"))
+	);
+
+	let (rebooting, _) = controller(vec![Act::Reboot], false);
+	let _session = rebooting.session();
+	rebooting.ask("reboot", &Peer::default()).unwrap();
+	assert_eq!(rebooting.take(BLUETOOTH_OFF), Err(MANUAL(Act::Reboot)));
 }
