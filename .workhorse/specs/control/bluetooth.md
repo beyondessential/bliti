@@ -74,7 +74,7 @@ A client MUST ask for an act by sending `bluetooth-act` on the Bluetooth stream,
 
 A device MUST answer every `bluetooth-act` exactly once, with `cannot-act` of [MSG](../messages.md) where it will not carry the act out, and otherwise with `bluetooth-accepted`.
 
-A device MUST refuse an act it did not list, at `$['act']`.
+A device MUST refuse an act it did not list, at `$['act']`, and every act asked for once it has accepted `turn-off`, accepted an act of [CTL](power.md) or begun a shutdown under [LOW](../battery/shutdown.md), at `$`.
 
 A device MUST serve any number of Bluetooth streams at once, on one channel or across several.
 
