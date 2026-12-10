@@ -34,6 +34,8 @@ The application MUST show the confirmation beneath the act's row, in place of it
 
 The confirmation of a reboot MUST say that the device is unavailable while it reboots.
 
+While the device reports `bluetooth` as `off`, the confirmation of a reboot MUST say instead that the device goes off the air until someone presses the USER button inside it again.
+
 The confirmation of a power off MUST say that the device stays off until it is turned on at the device.
 
 The application MUST render the reason of a `cannot-act` as the device wrote it.

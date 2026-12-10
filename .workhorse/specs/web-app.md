@@ -125,15 +125,15 @@ On a `going-away` whose cause is `window-ended`, the application MUST say instea
 While it says so, the application MUST show the Status screen of [STAT](status-screen.md), keeping its title and the device's software identity, MUST show the act under way in place of its rows and Advanced, and MUST offer to disconnect beside the title.
 The application MUST NOT say that an act has completed.
 
-After a `restart` or a `reboot`, the application MUST reconnect to the same device on its own once the channel has closed, without offering the chooser, and MUST go on trying until the channel is open again.
+After a `restart`, or a `reboot` of a device that did not report `bluetooth` as `off`, the application MUST reconnect to the same device on its own once the channel has closed, without offering the chooser, and MUST go on trying until the channel is open again.
 While it tries, the application MUST go on saying that the act is under way.
 Disconnecting MUST stop it trying.
 Once the channel is open again, the application MUST stop saying so and show the Status screen.
 The application MUST stop trying once a device that has not come back is unlikely to, and MUST then say that the device has not come back and offer to find it again.
 Where the browser cannot reach the device again without the chooser, the application MUST offer to find it again.
 
-After a `power-off` or a `bluetooth-off`, the application MUST go on saying that the act is under way for a moment once the channel has closed, long enough to be read, unless the operator disconnects first, and MUST then stop saying so and offer to find the device again, as after any closed channel.
-The application MUST NOT reconnect on its own after a `power-off` or a `bluetooth-off`.
+After a `power-off`, a `bluetooth-off`, or a `reboot` of a device that reported `bluetooth` as `off`, the application MUST go on saying that the act is under way for a moment once the channel has closed, long enough to be read, unless the operator disconnects first, and MUST then stop saying so and offer to find the device again, as after any closed channel.
+The application MUST NOT reconnect on its own after any of those.
 
 > [!NOTE]
 > The browser keeps the device the operator picked, so reaching it again needs no chooser and no tap, provided it comes back under the same Bluetooth address. One that comes back under another is a device the browser has not been given, and only the chooser can give it.
