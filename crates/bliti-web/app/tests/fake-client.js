@@ -20,9 +20,10 @@
 // device's first `curves`, and `load` and `reset` for its answers. window.__blitiCurveStream lets a
 // test have the device say anything else on it, such as a later `curves`.
 //
-// A Tailscale stream (TSC) and a Tamanu stream (TMU) are scripted the same way, with what the page
-// sends on them in window.__blitiTailscaleSent and window.__blitiTamanuSent, and the latest of each
-// reached through window.__blitiTailscaleStream and window.__blitiTamanuStream. A Tailscale act is
+// A Tailscale stream (TSC), a Tamanu stream (TMU) and a Bluetooth stream (BTC) are scripted the same
+// way, with what the page sends on them in window.__blitiTailscaleSent, window.__blitiTamanuSent and
+// window.__blitiBluetoothSent, and the latest of each reached through window.__blitiTailscaleStream,
+// window.__blitiTamanuStream and window.__blitiBluetoothStream. A Tailscale act is
 // recorded with the members the wasm half would send, leaving out any not given or given empty.
 // window.__blitiStanding holds an answer given to every message of its type once that type's queue
 // is empty, for a stream the page opens each time a screen shows.
@@ -47,6 +48,7 @@ window.__blitiPowerSent = []
 window.__blitiCurveSent = []
 window.__blitiTailscaleSent = []
 window.__blitiTamanuSent = []
+window.__blitiBluetoothSent = []
 window.__blitiAnswers = {}
 window.__blitiStanding = {}
 window.__blitiSessions = []
@@ -54,6 +56,7 @@ window.__blitiPowerStreams = []
 window.__blitiCurveStreams = []
 window.__blitiTailscaleStreams = []
 window.__blitiTamanuStreams = []
+window.__blitiBluetoothStreams = []
 window.__blitiReturns = []
 window.__blitiReconnects = 0
 // Short enough that coming back, giving up, reaching a device again and the power-off hold all happen
@@ -249,6 +252,16 @@ window.__blitiClient = {
 		})
 		return { act: (act) => stream.send({ type: 'tamanu-act', act }), close: stream.close }
 	},
+	async bluetooth(handlers) {
+		const stream = this._exchange(handlers, {
+			first: 'bluetooth',
+			what: 'Bluetooth stream',
+			sent: '__blitiBluetoothSent',
+			streams: '__blitiBluetoothStreams',
+			handle: '__blitiBluetoothStream',
+		})
+		return { act: (act) => stream.send({ type: 'bluetooth-act', act }), close: stream.close }
+	},
 	disconnect() {
 		this._feed = null
 		this._attempt = (this._attempt ?? 0) + 1
@@ -428,16 +441,28 @@ export async function returns(page, ...outcomes) {
 	await page.evaluate((outcomes) => window.__blitiReturns.push(...outcomes), outcomes)
 }
 
-/// Have the device answer every `tailscale` and every `tamanu` the page opens with `tailscale` and
-/// `tamanu` as its acts, where each is given, so each screen that opens a stream is answered alike.
-export async function standingActs(page, { tailscale, tamanu }) {
+/// Have the device answer every `tailscale`, `tamanu` and `bluetooth` the page opens with the acts
+/// given for each, so each screen that opens a stream is answered alike.
+export async function standingActs(page, { tailscale, tamanu, bluetooth }) {
 	await page.evaluate(
-		([tailscale, tamanu]) => {
+		([tailscale, tamanu, bluetooth]) => {
 			if (tailscale) window.__blitiStanding.tailscale = { kind: 'message', message: { type: 'tailscale-acts', acts: tailscale } }
 			if (tamanu) window.__blitiStanding.tamanu = { kind: 'message', message: { type: 'tamanu-acts', acts: tamanu } }
+			if (bluetooth) window.__blitiStanding.bluetooth = { kind: 'message', message: { type: 'bluetooth-acts', acts: bluetooth } }
 		},
-		[tailscale, tamanu],
+		[tailscale, tamanu, bluetooth],
 	)
+}
+
+/// Every message the page has sent on Bluetooth streams, in order.
+export async function bluetoothSent(page) {
+	return page.evaluate(() => window.__blitiBluetoothSent)
+}
+
+/// Have the device say something on the latest Bluetooth stream.
+export async function sayOnBluetooth(page, body) {
+	await page.waitForFunction(() => window.__blitiBluetoothStream !== undefined)
+	await page.evaluate((event) => window.__blitiBluetoothStream.emit(event), message(body))
 }
 
 /// Every message the page has sent on Tailscale streams, in order.

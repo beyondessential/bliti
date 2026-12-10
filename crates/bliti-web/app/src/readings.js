@@ -101,6 +101,7 @@ export const TILE_ORDER = [
 	'power-source',
 	'battery-charge',
 	'channel-clients',
+	'bluetooth',
 	'case-closed',
 	'last-boot',
 ]
@@ -115,6 +116,7 @@ export const IN_REVEAL = new Set([
 	'battery-time-to-empty',
 	'battery-time-to-full',
 	'channel-clients-max',
+	'bluetooth-window-left',
 	'case-last-opened',
 ])
 
@@ -146,12 +148,15 @@ const LABELS = {
 	'last-boot': 'Uptime',
 	'case-closed': 'Case',
 	'case-last-opened': 'Last opened',
+	bluetooth: 'Bluetooth',
+	'bluetooth-window-left': 'Off the air in',
 }
 
 // Our wording for the values of the catalogue's descriptive text readings.
 const VALUES = {
 	'power-source': { 'via-backup': 'On backup', battery: 'On battery', 'bypassing-backup': 'Backup bypassed' },
 	'battery-direction': { charging: 'Charging', discharging: 'Discharging', idle: 'Idle' },
+	bluetooth: { on: 'On', off: 'Off' },
 }
 
 // Our wording for the temperature sensors the catalogue names; another is shown as sent.
