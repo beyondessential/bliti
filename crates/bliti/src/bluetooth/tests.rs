@@ -350,3 +350,27 @@ async fn the_stream_lists_acts_and_follows_changes() {
 	));
 	serving.abort();
 }
+
+/// The USER button opens a window while Bluetooth is off, and is not read while it is on (BTC).
+#[tokio::test]
+async fn the_button_is_watched_only_while_bluetooth_is_off() {
+	let rig = Rig::new();
+	let bluetooth = rig.load();
+	let (button, presser) = crate::provision::button::Fake::new();
+	tokio::spawn(bluetooth.clone().watch(button));
+
+	presser.press();
+	tokio::time::sleep(Duration::from_millis(50)).await;
+	assert_eq!(bluetooth.state().window, None, "a press while on is not read");
+
+	let _session = rig.controller.session();
+	bluetooth.ask("turn-off", &Peer::default()).unwrap();
+	presser.press();
+	tokio::time::timeout(Duration::from_secs(1), async {
+		while bluetooth.state().window.is_none() {
+			tokio::time::sleep(Duration::from_millis(10)).await;
+		}
+	})
+	.await
+	.expect("a press while off opens a window");
+}
