@@ -2,7 +2,7 @@
 
 Scenarios that show a device's Bluetooth can be turned off from the application and back on through the USER button.
 Ticked cases are covered by automated tests: the daemon's in `crates/bliti/src/bluetooth/tests.rs` and `crates/bliti/src/power/tests.rs`, the protocol's in `crates/bliti-core`, and the application's in `crates/bliti-web/app/tests/bluetooth.spec.js`.
-The unticked ones need a real Iti, since they rest on BlueZ and the board's button.
+The unticked ones are manual-only, each with why beneath it.
 
 ## The device
 
@@ -20,11 +20,17 @@ The unticked ones need a real Iti, since they rest on BlueZ and the board's butt
 - [x] Turning off tells every `default` feed, ends every session, carries no power act out, and leaves the device taking sessions again (verifies spec: BTC, CTL)
 - [x] The feed reports `bluetooth`, and `bluetooth-window-left` stamped with the press during a window (verifies spec: NFO)
 - [x] `bluetooth-act` carries its act critical, and is refused with a critical member the device does not know (verifies spec: BTC, MSG)
+- [x] A low battery still powers off a device whose Bluetooth is off, once turning off has gone away (verifies spec: BTC, LOW)
 - [ ] On an Iti, turning off stops it advertising and it cannot be found in a scan (verifies spec: BTC, ADV)
+  - Manual: it rests on BlueZ withdrawing the advertisement, which no test here reaches. Whether the device is to be on the air is covered above.
 - [ ] On an Iti whose Bluetooth is off, pressing the USER button puts it on the air for ten minutes, and it can be connected to as usual (verifies spec: BTC)
+  - Manual: it rests on the board's GPIO line and a real connection. A press opening the window, and the button being read, are covered above.
 - [ ] On an Iti whose Bluetooth is off, a reboot or a power cut leaves it off the air, and a restart of bliti during a window keeps it on the air (verifies spec: BTC)
-- [ ] On an Iti whose Bluetooth is off, Tailscale and the network keep working, and a low battery still shuts it down (verifies spec: BTC, LOW)
+  - Manual: a reboot ending the window rests on the system clearing `/run` at boot, and a power cut on the setting surviving on disk. Both kept across a restart are covered above.
+- [ ] On an Iti whose Bluetooth is off, Tailscale and the network keep working (verifies spec: BTC)
+  - Manual: it rests on the real services, which nothing in turning Bluetooth off touches.
 - [ ] A reprovisioned Iti comes back with Bluetooth on (verifies spec: BTC)
+  - Waiting on a decision: a run that finds the disk already holding the medium's system writes nothing, so nothing turns Bluetooth back on yet. See the card's issue on reprovisioning.
 
 ## The application
 
