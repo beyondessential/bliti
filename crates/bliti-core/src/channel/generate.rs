@@ -360,6 +360,12 @@ pub fn message() -> impl Strategy<Value = Message> {
 		1 => "[a-z-]{1,10}".prop_map(|act| Message::TamanuAct { act }),
 		1 => Just(Message::TamanuAccepted),
 		1 => "[a-z ]{1,20}".prop_map(|reason| Message::TamanuFailed { reason }),
+		// The Bluetooth stream of BTC.
+		1 => Just(Message::Bluetooth),
+		1 => prop::collection::vec("[a-z-]{1,10}", 0..3)
+			.prop_map(|acts| Message::BluetoothActs { acts }),
+		1 => "[a-z-]{1,10}".prop_map(|act| Message::BluetoothAct { act }),
+		1 => Just(Message::BluetoothAccepted),
 		// The provisioning stream of PRS.
 		1 => Just(Message::Provision),
 		1 => (

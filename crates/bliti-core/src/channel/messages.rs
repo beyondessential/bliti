@@ -21,7 +21,6 @@ use std::fmt;
 
 use super::{
 	config::{Failure, Outcome},
-	envelope::{Criticality, MessageSet},
 	readings::Entry,
 };
 use crate::provisioning::report::{Answer, PromptReport, RunState, StepReport};
@@ -260,6 +259,26 @@ pub enum Message {
 		/// Why, in the device's own words.
 		reason: String,
 	},
+
+	/// A client opening a Bluetooth stream, first on the stream it opens for it (BTC).
+	Bluetooth,
+
+	/// A device's answer to `bluetooth`, and what it sends on every Bluetooth stream when the acts it
+	/// can carry out change (BTC). Named as strings, as [`Message::Acts`] is.
+	BluetoothActs {
+		/// The acts, by wire name.
+		acts: Vec<String>,
+	},
+
+	/// A client asking a device to turn its Bluetooth off or on (BTC). Its selector is critical, as
+	/// [`Message::Act`]'s is.
+	BluetoothAct {
+		/// The act, by wire name.
+		act: String,
+	},
+
+	/// A device's answer that it has made the change the Bluetooth act asked for (BTC).
+	BluetoothAccepted,
 
 	/// A client opening a provisioning stream, first on the stream it opens for it (PRS).
 	Provision,
@@ -562,6 +581,23 @@ impl Message {
 				map.insert("type".to_owned(), "tamanu-failed".into());
 				map.insert("reason".to_owned(), reason.clone().into());
 			}
+			Self::Bluetooth => {
+				map.insert("type".to_owned(), "bluetooth".into());
+			}
+			Self::BluetoothActs { acts } => {
+				map.insert("type".to_owned(), "bluetooth-acts".into());
+				map.insert(
+					"acts".to_owned(),
+					Json::Array(acts.iter().cloned().map(Json::String).collect()),
+				);
+			}
+			Self::BluetoothAct { act } => {
+				map.insert("type".to_owned(), "bluetooth-act".into());
+				map.insert("act".to_owned(), act.clone().into());
+			}
+			Self::BluetoothAccepted => {
+				map.insert("type".to_owned(), "bluetooth-accepted".into());
+			}
 			Self::Provision => {
 				map.insert("type".to_owned(), "provision".into());
 			}
@@ -772,6 +808,14 @@ impl<'de> Visitor<'de> for MessageVisitor {
 			"tamanu-failed" => Ok(Message::TamanuFailed {
 				reason: string(&map, "reason")?,
 			}),
+			"bluetooth" => Ok(Message::Bluetooth),
+			"bluetooth-acts" => Ok(Message::BluetoothActs {
+				acts: strings(&map, "acts")?,
+			}),
+			"bluetooth-act" => Ok(Message::BluetoothAct {
+				act: string(&map, "act")?,
+			}),
+			"bluetooth-accepted" => Ok(Message::BluetoothAccepted),
 			"provision" => Ok(Message::Provision),
 			"provision-state" => Ok(Message::ProvisionState {
 				revision: from_member(&map, "revision")?,
@@ -899,83 +943,7 @@ fn array<E: de::Error>(map: &Map<String, Json>, member: &str) -> Result<Vec<Json
 	}
 }
 
-impl MessageSet for Message {
-	fn known_types() -> &'static [&'static str] {
-		&[
-			"hello",
-			"subscribe",
-			"fact",
-			"reading",
-			"end-of-batch",
-			"configure",
-			"configuration",
-			"state",
-			"cannot-act",
-			"cannot-configure",
-			"scan",
-			"survey",
-			"networks",
-			"spectrum",
-			"power",
-			"acts",
-			"act",
-			"accepted",
-			"going-away",
-			"curve",
-			"curves",
-			"load",
-			"reset",
-			"tailscale",
-			"tailscale-acts",
-			"tailscale-act",
-			"tailscale-accepted",
-			"tailscale-login-link",
-			"tailscale-result",
-			"tailscale-failed",
-			"tamanu",
-			"tamanu-acts",
-			"tamanu-act",
-			"tamanu-accepted",
-			"tamanu-failed",
-			"provision",
-			"provision-state",
-			"provision-act",
-			"provision-accepted",
-		]
-	}
-
-	/// `hello` carries no critical member; `subscribe` carries exactly one, its selector. The feature
-	/// types NFO and CFG own are unconstrained: they name their own critical members through
-	/// [`MessageSet::critical_members`] rather than being pinned here.
-	fn criticality(type_name: &str) -> Criticality {
-		match type_name {
-			"hello" => Criticality::Exactly(&[]),
-			"subscribe" => Criticality::Exactly(&["topic"]),
-			_ => Criticality::Unconstrained,
-		}
-	}
-
-	fn critical_members(type_name: &str) -> &'static [&'static str] {
-		match type_name {
-			"subscribe" => &["topic"],
-			// `configuration` pins its document critical, so a peer that cannot read the document does not
-			// act on the message carrying it (CFG).
-			"configuration" => &["document"],
-			// `act` pins its selector critical, so a device does not carry out an act it has not read
-			// (CTL).
-			"act" => &["act"],
-			// `tailscale-act` pins every member critical, since an act carried out without a parameter it
-			// did not read would be a different act (TSC).
-			"tailscale-act" => &["act", "method", "key", "name", "peer"],
-			// `tamanu-act` pins its act critical for the same reason (TMU).
-			"tamanu-act" => &["act"],
-			// `provision-act` pins every member critical, since an act carried out without a
-			// parameter it did not read would be a different act (PRS).
-			"provision-act" => &["act", "steps", "prompt", "value"],
-			_ => &[],
-		}
-	}
-}
+mod set;
 
 #[cfg(test)]
 mod tests;
