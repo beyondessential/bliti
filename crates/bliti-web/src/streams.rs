@@ -1,6 +1,6 @@
 //! The streams a client opens on a channel, and the handles the application drives them through:
 //! subscriptions (MSG), and the exchanges both ends speak on, for configuration (CFG), power (CTL),
-//! curves (CRV), Tailscale (TSC), Tamanu (TMU) and provisioning (PRS).
+//! curves (CRV), Tailscale (TSC), Tamanu (TMU), Bluetooth (BTC) and provisioning (PRS).
 
 use std::cell::RefCell;
 
@@ -172,6 +172,26 @@ impl Channel {
 			)
 			.await?;
 			Ok(JsValue::from(TamanuHandle { exchange }))
+		})
+	}
+
+	/// Open a Bluetooth stream: a stream whose first message is `bluetooth` (BTC).
+	///
+	/// Everything the device sends on it is passed to `on_message` as a subscription's messages are,
+	/// and `on_closed` is called once the stream ends. The handle this resolves to asks for acts on
+	/// the same stream.
+	pub fn bluetooth(&self, on_message: Function, on_closed: Function) -> Promise {
+		let inner = self.inner.clone();
+		future_to_promise(async move {
+			let exchange = Exchange::open(
+				&inner,
+				Message::Bluetooth,
+				"a Bluetooth stream",
+				on_message,
+				on_closed,
+			)
+			.await?;
+			Ok(JsValue::from(BluetoothHandle { exchange }))
 		})
 	}
 }
@@ -398,6 +418,25 @@ impl TamanuHandle {
 	}
 
 	/// End the Tamanu stream.
+	pub fn close(&self) {
+		self.exchange.close();
+	}
+}
+
+/// One open Bluetooth stream, which lasts exactly as long as its stream (BTC).
+#[wasm_bindgen]
+pub struct BluetoothHandle {
+	exchange: Exchange,
+}
+
+#[wasm_bindgen]
+impl BluetoothHandle {
+	/// Ask the device to turn its Bluetooth off or on, by the act's wire name.
+	pub fn act(&self, act: String) -> Result<(), JsError> {
+		self.exchange.send(Message::BluetoothAct { act }.to_json())
+	}
+
+	/// End the Bluetooth stream.
 	pub fn close(&self) {
 		self.exchange.close();
 	}
