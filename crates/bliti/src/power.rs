@@ -6,6 +6,10 @@
 //! every session and the supply watcher, so the first act accepted anywhere is the one carried out.
 //! Accepting one runs the whole of going away: every open `default` feed is told, every session is
 //! ended, the connections under them are dropped, and only then is the act carried out.
+//!
+//! Turning Bluetooth off goes away the same way (BTC), and holds the same one slot while it does,
+//! so a power act and a Bluetooth act are each refused while the other is under way. The device is
+//! still running once Bluetooth is off, so the slot is let go then.
 
 use std::{
 	fmt,
@@ -79,13 +83,53 @@ impl fmt::Display for Act {
 	}
 }
 
+/// What a device going away is about to do, as `going-away` names it (CTL, BTC).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Away {
+	/// Carry out a power act.
+	Power(Act),
+	/// Turn its Bluetooth off, or end the window that has it on the air (BTC).
+	BluetoothOff,
+}
+
+impl Away {
+	/// The wire name `going-away` carries as `act`.
+	pub fn name(self) -> &'static str {
+		match self {
+			Self::Power(act) => act.name(),
+			Self::BluetoothOff => "bluetooth-off",
+		}
+	}
+
+	fn doing(self) -> &'static str {
+		match self {
+			Self::Power(act) => act.doing(),
+			Self::BluetoothOff => "turning Bluetooth off",
+		}
+	}
+}
+
+impl From<Act> for Away {
+	fn from(act: Act) -> Self {
+		Self::Power(act)
+	}
+}
+
+impl fmt::Display for Away {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		f.write_str(self.name())
+	}
+}
+
 /// Why a device is going away (CTL, "Going away").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cause {
-	/// A client asked for the act on a power stream.
+	/// A client asked for the act, on a power stream or a Bluetooth stream.
 	ManualControl,
 	/// The device is powering off before its battery runs out (LOW).
 	LowBattery,
+	/// The window a press of the USER button opened has ended (BTC).
+	WindowEnded,
 }
 
 impl Cause {
@@ -94,6 +138,7 @@ impl Cause {
 		match self {
 			Self::ManualControl => "manual-control",
 			Self::LowBattery => "low-battery",
+			Self::WindowEnded => "window-ended",
 		}
 	}
 }
@@ -107,17 +152,17 @@ impl fmt::Display for Cause {
 /// An act accepted, and why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Going {
-	/// The act being carried out.
-	pub act: Act,
+	/// What the device is about to do.
+	pub act: Away,
 	/// Why.
 	pub cause: Cause,
 }
 
 impl Going {
 	/// What the device is doing, for a refusal to say.
-	fn doing(self) -> String {
+	pub fn doing(self) -> String {
 		match self.cause {
-			Cause::ManualControl => self.act.doing().to_owned(),
+			Cause::ManualControl | Cause::WindowEnded => self.act.doing().to_owned(),
 			Cause::LowBattery => format!("{} for a low battery", self.act.doing()),
 		}
 	}
@@ -265,7 +310,7 @@ impl Controller {
 			});
 		};
 		self.take(Going {
-			act,
+			act: act.into(),
 			cause: Cause::ManualControl,
 		})
 		.map_err(|already| CannotAct {
@@ -275,8 +320,26 @@ impl Controller {
 		Ok(act)
 	}
 
+	/// What holds the one accepted slot, where anything does.
+	pub fn busy(&self) -> Option<Going> {
+		*self
+			.inner
+			.accepted
+			.lock()
+			.unwrap_or_else(PoisonError::into_inner)
+	}
+
+	/// Let go of the slot `take` took for something that was then not answered as accepted.
+	pub fn release(&self) {
+		*self
+			.inner
+			.accepted
+			.lock()
+			.unwrap_or_else(PoisonError::into_inner) = None;
+	}
+
 	/// Take the one accepted slot for `going`, or return what holds it.
-	fn take(&self, going: Going) -> Result<(), Going> {
+	pub fn take(&self, going: Going) -> Result<(), Going> {
 		let mut accepted = self
 			.inner
 			.accepted
@@ -303,7 +366,7 @@ impl Controller {
 			return Err(NotBegun::CannotPowerOff);
 		}
 		let going = Going {
-			act: Act::PowerOff,
+			act: Act::PowerOff.into(),
 			cause: Cause::LowBattery,
 		};
 		self.take(going).map_err(NotBegun::AlreadyGoing)?;
@@ -313,8 +376,8 @@ impl Controller {
 		Ok(())
 	}
 
-	/// Go away and carry out the act of `going`, which has been accepted and answered.
-	fn go(&self, going: Going) {
+	/// Go away and carry out the act of `going`, which has taken the slot and been answered.
+	pub fn go(&self, going: Going) {
 		let controller = self.clone();
 		self.inner.runtime.spawn(
 			async move {
@@ -346,21 +409,31 @@ impl Controller {
 		}
 		(inner.ender)().await;
 
+		let Away::Power(power) = act else {
+			// Bluetooth is already off by the time it goes away, so there is nothing left to carry
+			// out, and the device runs on for the window a press opens next (BTC).
+			tracing::info!(%act, %cause, "every connection ended; off the air");
+			self.reset();
+			return;
+		};
 		tracing::info!(%act, %cause, "carrying out the act");
 		let system = inner.system.clone();
-		let carried = tokio::task::spawn_blocking(move || system.carry_out(act))
+		let carried = tokio::task::spawn_blocking(move || system.carry_out(power))
 			.await
 			.unwrap_or_else(|err| Err(anyhow::anyhow!("the act panicked: {err}")));
 		if let Err(err) = carried {
 			tracing::error!(%act, %cause, err = format!("{err:#}"), "could not carry out the act");
 			// Nothing is left connected to be told, and the next client may ask again.
-			inner.going.send_replace(None);
-			inner.ending.send_replace(false);
-			*inner
-				.accepted
-				.lock()
-				.unwrap_or_else(PoisonError::into_inner) = None;
+			self.reset();
 		}
+	}
+
+	/// Be ready for the next act, once nothing is left connected from going away.
+	fn reset(&self) {
+		let inner = &self.inner;
+		inner.going.send_replace(None);
+		inner.ending.send_replace(false);
+		self.release();
 	}
 }
 
@@ -447,7 +520,7 @@ where
 				Ok(act) => {
 					send(stream, &Message::Accepted).await?;
 					controller.go(Going {
-						act,
+						act: act.into(),
 						cause: Cause::ManualControl,
 					});
 				}

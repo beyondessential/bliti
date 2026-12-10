@@ -11,12 +11,12 @@ Builds BTC and what it changes in CTL, NFO, ADV, CSCR, STAT, VIEW and WEB.
 
 ## Checklist
 
-- [ ] Core: `bluetooth`, `bluetooth-acts`, `bluetooth-act` (critical `act`), `bluetooth-accepted` in `messages.rs`, the generator and their tests
-- [ ] Daemon: the Bluetooth state, its two files, and the window
-- [ ] Daemon: generalise the controller's going-away to `bluetooth-off`, with the `window-ended` cause and the slot cleared afterwards
-- [ ] Daemon: the Bluetooth stream, with acts re-sent on change, refusals and logging
-- [ ] Daemon: `bluetooth` and `bluetooth-window-left` on the `default` feed
-- [ ] Daemon: gate advertising and sessions, and watch the USER button outside provisioning mode
+- [x] Core: `bluetooth`, `bluetooth-acts`, `bluetooth-act` (critical `act`), `bluetooth-accepted` in `messages.rs`, the generator and their tests
+- [x] Daemon: the Bluetooth state, its two files, and the window
+- [x] Daemon: generalise the controller's going-away to `bluetooth-off`, with the `window-ended` cause and the slot cleared afterwards
+- [x] Daemon: the Bluetooth stream, with acts re-sent on change, refusals and logging
+- [x] Daemon: `bluetooth` and `bluetooth-window-left` on the `default` feed
+- [x] Daemon: gate advertising and sessions, and watch the USER button outside provisioning mode
 - [ ] Wasm: open a Bluetooth stream and send `bluetooth-act`
 - [ ] Web app: Bluetooth section on the Power and battery screen, with the turn-off confirmation and the reboot warning
 - [ ] Web app: the Status screen notice with turn-on and the countdown
