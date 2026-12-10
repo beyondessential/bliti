@@ -76,6 +76,8 @@ A device MUST answer every `bluetooth-act` exactly once, with `cannot-act` of [M
 
 A device MUST refuse an act it did not list, at `$['act']`, and every act asked for once it has accepted `turn-off`, accepted an act of [CTL](power.md) or begun a shutdown under [LOW](../battery/shutdown.md), at `$`.
 
+A device MUST have kept the change an act makes, as [On and off](#on-and-off) requires it to be kept, before it answers `bluetooth-accepted`, and MUST refuse the act, at `$`, where it cannot.
+
 A device MUST serve any number of Bluetooth streams at once, on one channel or across several.
 
 > [!NOTE]
