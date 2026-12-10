@@ -93,8 +93,6 @@ Accepting `turn-off` during a window MUST end the window.
 
 Once it has accepted `turn-on`, a device MUST hold its Bluetooth on, MUST end the window, and MUST leave every connection open.
 
-A device MUST report the change on the `default` feed, as [NFO](../device-info.md) has it, as soon as it has made it.
-
 ## Ending every connection
 
 A device ending every connection for its Bluetooth MUST send `going-away` of [CTL](power.md), carrying as `act` `bluetooth-off` and the `cause` the section asking for it gives, on the `default` feed of every channel where that feed is open.
