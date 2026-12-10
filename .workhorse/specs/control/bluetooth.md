@@ -48,22 +48,17 @@ A window ends ten minutes after the press that opened or last restarted it, whet
 
 ## The acts
 
-| act | effect |
-| --- | --- |
-| `turn-off` | turns the device's Bluetooth off |
-| `turn-on` | turns the device's Bluetooth on |
+A device MUST list an act only where it can carry it out now, by this table.
 
-A device MUST list an act only where it can carry it out now, by the table below.
-
-| act | listed while |
-| --- | --- |
-| `turn-off` | its Bluetooth is on and it has a USER button |
-| `turn-on` | its Bluetooth is off, during a window |
+| act | effect | listed while |
+| --- | --- | --- |
+| `turn-off` | turns the device's Bluetooth off | its Bluetooth is on, or during a window |
+| `turn-on` | turns the device's Bluetooth on | during a window |
 
 A client MUST ignore an act in `bluetooth-acts` that it does not recognise.
 
 > [!NOTE]
-> A device without a USER button has no way back on once off, short of someone reaching its system directly, so it does not offer to go off.
+> `turn-off` during a window takes the device off the air at once, rather than leaving it on the air until the window runs out.
 
 ## The exchange
 
@@ -88,7 +83,7 @@ A device MUST serve any number of Bluetooth streams at once, on one channel or a
 
 Once it has accepted `turn-off`, a device MUST hold its Bluetooth off, and MUST end every connection as [Ending every connection](#ending-every-connection) has it, with `cause` `manual-control`.
 
-A device MUST end every connection on accepting `turn-off` during a window as well, ending the window with it.
+Accepting `turn-off` during a window MUST end the window.
 
 ## Turning on
 
