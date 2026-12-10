@@ -26,6 +26,19 @@ Where the device sends something this version is too old to act on, as [MSG](mes
 > [!NOTE]
 > The question an operator opens the application to answer is "is this working, and if not, what is wrong". The Status screen answers it before anything is tapped.
 
+## While Bluetooth is off
+
+While the device reports `bluetooth` as `off`, the application MUST say beneath the title that the device's Bluetooth is off and that it goes off the air when the window ends, with the time left in the window, counting down from `bluetooth-window-left`.
+
+The application MUST offer beside it turning Bluetooth on, where the device lists `turn-on` on a Bluetooth stream of [BTC](control/bluetooth.md), without a confirmation, worded as on the Power and battery screen of [CSCR](control/screen.md).
+
+The application MUST open a Bluetooth stream when it shows the Status screen, and MUST close it when the operator leaves it.
+
+The application MUST stop saying so once the device reports `bluetooth` as `on`.
+
+> [!NOTE]
+> An operator who pressed the button to reach a device whose Bluetooth is off has ten minutes, and may have come for something else. Saying so where they land, with the way back on beside it, keeps them from losing the device again by running out the window.
+
 ## The rows
 
 The application MUST show, beneath the title, a row for the network, a row for Tailscale and a row for Tamanu, in that order.

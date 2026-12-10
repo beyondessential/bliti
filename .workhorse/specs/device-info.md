@@ -199,6 +199,8 @@ Where the hardware is fitted and a precondition for measuring it was not met, a 
 | `tamanu-state` | `text` | — | whether Tamanu is running as it is configured to, as below |
 | `tamanu-web-version` | `text` | — | the version of Tamanu's web application |
 | `tamanu-facility-server-version` | `text` | — | the version of Tamanu's facility server |
+| `bluetooth` | `text` | — | whether the device's Bluetooth is on, as [Bluetooth](#bluetooth) has it |
+| `bluetooth-window-left` | `duration` | — | how long the window that has the device on the air has left to run, as [Bluetooth](#bluetooth) has it |
 | `cpu-frequency-max` | `quantity`, `hertz` | — | the speed the processor is capable of |
 | `memory-total` | `quantity`, `bytes` | — | memory fitted |
 | `filesystem-total` | `quantity`, `bytes` | `filesystem` | the size of each filesystem |
@@ -413,6 +415,27 @@ The acts a client asks of Tamanu are specified under [TMU](control/tamanu.md).
 > The web application and the facility server are configured and versioned separately, so each has an entry of its own.
 > A device that holds a configured version while nothing runs still tells an operator which version a start will bring up.
 > Tamanu may keep serving while a restart happens, so its state alone does not show one under way. `restarting` says an act is under way, as [TMU](control/tamanu.md) has it.
+
+## Bluetooth
+
+A device MUST report `bluetooth`, as one of:
+
+| value | meaning | `status` |
+| --- | --- | --- |
+| `on` | the device's Bluetooth is on | `passed` |
+| `off` | the device's Bluetooth is off, and it is on the air only for a window | `warning`, with a reason saying the device goes off the air when the window ends |
+
+A device MUST report `bluetooth-window-left` during a window, as the time left in the window at the entry's `at`, and MUST report it again each time a press of the USER button restarts the window.
+
+A device MUST report `bluetooth-window-left` as `ended` once its Bluetooth is turned on during a window.
+
+A device MUST report a change in `bluetooth` as soon as it makes it.
+
+The window, and the acts a client asks of Bluetooth, are specified under [BTC](control/bluetooth.md).
+
+> [!NOTE]
+> A device can only be reached while its Bluetooth is off during a window, so `off` always means a window is running.
+> The time left is a duration from `at` rather than an instant, because the device may have no set clock.
 
 ## Power source and battery
 

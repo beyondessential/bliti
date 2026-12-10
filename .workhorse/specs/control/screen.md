@@ -4,21 +4,21 @@ id: CSCR
 
 # Power and battery screen
 
-The screen an operator controls a device's power from, through the acts of [CTL](power.md), and reads its batteries from, through the facts and readings of [NFO](../device-info.md) and the curves of [CRV](../battery/curve.md), by our application.
+The screen an operator controls a device's power from, through the acts of [CTL](power.md), turns its Bluetooth off and on from, through the acts of [BTC](bluetooth.md), and reads its batteries from, through the facts and readings of [NFO](../device-info.md) and the curves of [CRV](../battery/curve.md), by our application.
 
-[CTL](power.md), [NFO](../device-info.md) and [CRV](../battery/curve.md) bind every implementation.
+[CTL](power.md), [BTC](bluetooth.md), [NFO](../device-info.md) and [CRV](../battery/curve.md) bind every implementation.
 This spec says how ours applies them, and binds nothing else that controls a bliti device.
 
 ## What it holds
 
 The application MUST title the screen Power and battery, and MUST carry that title where the device view carries its own, as [VIEW](../device-view.md) has it, with the way back to the Status screen of [STAT](../status-screen.md) beside it.
 
-The application MUST hold the screen's sections in the order power, battery.
+The application MUST hold the screen's sections in the order power, Bluetooth, battery.
 
-The application MUST open a power stream and a curve stream when the operator opens the screen, and MUST close both when they leave.
+The application MUST open a power stream, a Bluetooth stream and a curve stream when the operator opens the screen, and MUST close each when they leave.
 
 > [!NOTE]
-> A device older than the application skips `power` and `curve` as it skips anything else it does not recognise, and never answers. Leaving a section out until an answer arrives makes that device look like one with nothing to offer there, rather than one the application is forever waiting on.
+> A device older than the application skips `power`, `bluetooth` and `curve` as it skips anything else it does not recognise, and never answers. Leaving a section out until an answer arrives makes that device look like one with nothing to offer there, rather than one the application is forever waiting on.
 
 ## Power
 
@@ -39,6 +39,27 @@ The confirmation of a power off MUST say that the device stays off until it is t
 The application MUST render the reason of a `cannot-act` as the device wrote it.
 
 [WEB](../web-app.md) specifies how the application behaves once an act is accepted.
+
+## Bluetooth
+
+The application MUST offer the acts the device listed on the Bluetooth stream, and no others.
+
+The application MUST leave out the Bluetooth section until the device has listed its acts, and where it lists none.
+
+The application MUST name `turn-off` as turning Bluetooth off, and `turn-on` as turning Bluetooth on.
+
+The application MUST ask the operator to confirm turning Bluetooth off, each time, before asking the device for it, as it confirms a power act.
+
+The confirmation MUST say that every connection to the device ends, and that the device stays off the air until someone presses the USER button inside it and turns Bluetooth on again within ten minutes.
+
+The application MUST ask for turning Bluetooth on without a confirmation.
+
+The application MUST render the reason of a `cannot-act` as the device wrote it.
+
+[WEB](../web-app.md) specifies how the application behaves once the device ends the connection.
+
+> [!NOTE]
+> Turning Bluetooth off takes the device out of reach of every client until someone opens it, so it is confirmed as a power off is. Turning it on takes nothing away.
 
 ## Battery
 
@@ -84,7 +105,7 @@ The application MUST render the reason of a `cannot-act` or `cannot-configure` a
 
 ## Wording
 
-The application MUST supply its own wording for every act and every curve, and MUST NOT put the vocabulary of [CTL](power.md) or [CRV](../battery/curve.md) in front of an operator.
+The application MUST supply its own wording for every act and every curve, and MUST NOT put the vocabulary of [CTL](power.md), [BTC](bluetooth.md) or [CRV](../battery/curve.md) in front of an operator.
 
 The application MUST word each battery entry and each of its values as [VIEW](../device-view.md) words it.
 
