@@ -134,6 +134,7 @@ Where the browser cannot reach the device again without the chooser, the applica
 
 After a `power-off`, a `bluetooth-off`, or a `reboot` of a device that reported `bluetooth` as `off`, the application MUST go on saying that the act is under way for a moment once the channel has closed, long enough to be read, unless the operator disconnects first, and MUST then stop saying so and offer to find the device again, as after any closed channel.
 The application MUST NOT reconnect on its own after any of those.
+After a `bluetooth-off`, or a `reboot` of a device that reported `bluetooth` as `off`, the application MUST say, where it offers to find the device again, that the device can be found only once someone presses the USER button inside it.
 
 > [!NOTE]
 > The browser keeps the device the operator picked, so reaching it again needs no chooser and no tap, provided it comes back under the same Bluetooth address. One that comes back under another is a device the browser has not been given, and only the chooser can give it.
