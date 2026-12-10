@@ -31,7 +31,7 @@ A client MUST ask for an act by sending `act` on the power stream, carrying as `
 
 A device MUST answer every `act` exactly once, with `accepted` where it will carry the act out, and otherwise with `cannot-act` of [MSG](../messages.md).
 
-A device MUST refuse an act it did not list, at `$['act']`, and every act asked for once it has accepted one or begun a shutdown under [LOW](../battery/shutdown.md), until it has failed to carry that one out, at `$`.
+A device MUST refuse an act it did not list, at `$['act']`, and every act asked for once it has accepted one, accepted `turn-off` of [BTC](bluetooth.md) or begun a shutdown under [LOW](../battery/shutdown.md), until it has failed to carry that one out, at `$`.
 
 A device MUST serve any number of power streams at once, on one channel or across several.
 
