@@ -159,7 +159,7 @@ jobs:
         with:
           name: provision-image-description
           path: target/provision
-      - uses: aws-actions/configure-aws-credentials@v6.3.0
+      - uses: aws-actions/configure-aws-credentials@v6.3.1
         with:
           role-to-assume: ${{ env.PRODUCTION_ROLE }}
           aws-region: ${{ env.AWS_REGION }}
@@ -196,7 +196,7 @@ jobs:
         with:
           name: provision-image-description
           path: target/provision
-      - uses: aws-actions/configure-aws-credentials@v6.3.0
+      - uses: aws-actions/configure-aws-credentials@v6.3.1
         with:
           role-to-assume: ${{ env.PREVIEW_ROLE }}
           aws-region: ${{ env.AWS_REGION }}
@@ -224,7 +224,7 @@ jobs:
     env:
       PR: ${{ github.event.pull_request.number }}
     steps:
-      - uses: aws-actions/configure-aws-credentials@v6.3.0
+      - uses: aws-actions/configure-aws-credentials@v6.3.1
         with:
           role-to-assume: ${{ env.PREVIEW_ROLE }}
           aws-region: ${{ env.AWS_REGION }}

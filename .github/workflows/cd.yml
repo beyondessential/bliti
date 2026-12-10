@@ -115,7 +115,7 @@ jobs:
         if: steps.fresh.outputs.skip != 'true'
         with:
           node-version: 24
-      - uses: aws-actions/configure-aws-credentials@v6.3.0
+      - uses: aws-actions/configure-aws-credentials@v6.3.1
         if: steps.fresh.outputs.skip != 'true'
         with:
           role-to-assume: ${{ env.PRODUCTION_ROLE }}
@@ -189,7 +189,7 @@ jobs:
         if: steps.fresh.outputs.skip != 'true'
         with:
           node-version: 24
-      - uses: aws-actions/configure-aws-credentials@v6.3.0
+      - uses: aws-actions/configure-aws-credentials@v6.3.1
         if: steps.fresh.outputs.skip != 'true'
         with:
           role-to-assume: ${{ env.PREVIEW_ROLE }}
@@ -248,7 +248,7 @@ jobs:
     env:
       PR: ${{ github.event.pull_request.number }}
     steps:
-      - uses: aws-actions/configure-aws-credentials@v6.3.0
+      - uses: aws-actions/configure-aws-credentials@v6.3.1
         with:
           role-to-assume: ${{ env.PREVIEW_ROLE }}
           aws-region: ${{ env.AWS_REGION }}
