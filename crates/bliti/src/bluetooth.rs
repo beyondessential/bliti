@@ -216,11 +216,18 @@ impl Bluetooth {
 		});
 	}
 
-	/// Open or restart the window on every press of `button`, for as long as the daemon runs.
+	/// Open or restart the window on every press of `button`, for as long as the daemon runs. The
+	/// button is read only while Bluetooth is off, since a press while it is on is ignored.
 	pub async fn watch(self, mut button: impl Button) {
+		let mut changes = self.changes();
 		loop {
-			button.pressed().await;
-			self.press();
+			if changes.wait_for(|state| !state.on).await.is_err() {
+				return;
+			}
+			tokio::select! {
+				() = button.pressed() => self.press(),
+				() = async { let _ = changes.wait_for(|state| state.on).await; } => {}
+			}
 		}
 	}
 

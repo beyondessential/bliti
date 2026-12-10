@@ -85,10 +85,10 @@ export default function Status({
 /// device lists it, unconfirmed (STAT).
 function BluetoothOff({ entries, clock, stream }) {
 	const off = entries.some((entry) => entry.name === 'bluetooth' && entry.value === 'off')
-	const window = entries.find((entry) => entry.name === 'bluetooth-window-left')
+	const opened = entries.find((entry) => entry.name === 'bluetooth-window-left')
 	const now = useNow(off)
 	if (!off) return null
-	const left = windowLeft(window, clock, now)
+	const left = windowLeft(opened, clock, now)
 	const offered = stream.acts?.includes('turn-on')
 
 	return (

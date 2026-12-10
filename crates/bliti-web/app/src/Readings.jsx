@@ -170,7 +170,7 @@ function renderTile(name, byName, history, clock) {
 			return <CaseTile key={name} entry={group[0]} opened={byName.get('case-last-opened')?.[0]} />
 		case 'bluetooth':
 			return (
-				<BluetoothTile key={name} entry={group[0]} window={byName.get('bluetooth-window-left')?.[0]} clock={clock} />
+				<BluetoothTile key={name} entry={group[0]} opened={byName.get('bluetooth-window-left')?.[0]} clock={clock} />
 			)
 		case 'battery-charge':
 			return (
@@ -288,17 +288,17 @@ function CaseTile({ entry, opened }) {
 
 /// Bluetooth: headline whether it is on, and reveal the time left in the window that has a device
 /// whose Bluetooth is off on the air, counting down (VIEW).
-function BluetoothTile({ entry, window, clock }) {
-	const now = useNow(Boolean(window))
-	const left = windowLeft(window, clock, now)
+function BluetoothTile({ entry, opened, clock }) {
+	const now = useNow(Boolean(opened))
+	const left = windowLeft(opened, clock, now)
 	return (
-		<Tile label={labelOf(entry.name)} more={reasonOf(entry) || window} tone={tone(entry)} face={headline(entry)}>
+		<Tile label={labelOf(entry.name)} more={reasonOf(entry) || opened} tone={tone(entry)} face={headline(entry)}>
 			<Reveal entry={entry} scale={null} series={null} />
-			{window && (
+			{opened && (
 				<div className="revealed">
 					<dl>
-						<dt>{labelOf(window.name)}</dt>
-						<dd>{left === null ? (reasonOf(window) ?? '—') : formatCountdown(left)}</dd>
+						<dt>{labelOf(opened.name)}</dt>
+						<dd>{left === null ? (reasonOf(opened) ?? '—') : formatCountdown(left)}</dd>
 					</dl>
 				</div>
 			)}
