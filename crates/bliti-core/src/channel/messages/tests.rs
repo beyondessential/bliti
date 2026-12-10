@@ -903,3 +903,40 @@ fn an_answer_does_not_show_in_a_messages_debug_output() {
 	};
 	assert!(!format!("{answer:?}").contains("hunter2"));
 }
+
+/// The Bluetooth stream's messages round trip (BTC).
+#[test]
+fn the_bluetooth_messages_round_trip() {
+	for message in [
+		Message::Bluetooth,
+		Message::BluetoothActs {
+			acts: vec!["turn-off".to_owned(), "turn-on".to_owned()],
+		},
+		Message::BluetoothActs { acts: Vec::new() },
+		Message::BluetoothAct {
+			act: "turn-off".to_owned(),
+		},
+		Message::BluetoothAccepted,
+	] {
+		let json = message.to_json();
+		assert_eq!(read(&json).unwrap(), Reading::Message(message.clone()));
+		assert_eq!(round_trip_omissions(&message), Vec::<String>::new());
+	}
+}
+
+/// `bluetooth-act` writes its act in upper case, and is not acted on with a critical member this build
+/// does not know (BTC).
+#[test]
+fn bluetooth_act_carries_its_act_critical() {
+	let act = Message::BluetoothAct {
+		act: "turn-off".to_owned(),
+	};
+	assert_eq!(
+		String::from_utf8(act.to_json()).unwrap(),
+		r#"{"ACT":"turn-off","type":"bluetooth-act"}"#
+	);
+	assert!(matches!(
+		parse(r#"{"type":"bluetooth-act","ACT":"turn-off","FOR":60}"#).unwrap(),
+		Reading::Refused(_)
+	));
+}
