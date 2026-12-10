@@ -18,7 +18,7 @@ A device's Bluetooth is on or off.
 
 A device MUST keep whether its Bluetooth is on or off across a restart of its bliti software, a reboot and a loss of power.
 
-A device whose Bluetooth has not been turned off since it was last provisioned, as [RUN](../provisioning/run.md) has it, MUST hold it on.
+A device whose Bluetooth has not been turned off since it was last provisioned, as [RUN](../provisioning/run.md) has it, MUST hold it on, and provisioning clears the setting as [PDSK](../provisioning/disk.md#installing-the-itis-software) has it.
 
 While its Bluetooth is on, a device advertises as [ADV](../discovery.md) specifies.
 
