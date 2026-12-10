@@ -28,9 +28,11 @@ Where the device sends something this version is too old to act on, as [MSG](mes
 
 ## While Bluetooth is off
 
-While the device reports `bluetooth` as `off`, the application MUST say beneath the title that the device's Bluetooth is off and that it goes off the air when the window ends, with the time left in the window, counting down from `bluetooth-window-left`.
+While the device reports `bluetooth` as `off`, the application MUST say, beneath the device's identity and any notice that this version is too old and above the rows, that the device's Bluetooth is off and that it goes off the air when the window ends, with the time left in the window, counting down from `bluetooth-window-left`.
 
 The application MUST offer beside it turning Bluetooth on, where the device lists `turn-on` on a Bluetooth stream of [BTC](control/bluetooth.md), without a confirmation, worded as on the Power and battery screen of [CSCR](control/screen.md).
+
+The application MUST render the reason of a `cannot-act` for it as the device wrote it.
 
 The application MUST open a Bluetooth stream when it shows the Status screen, and MUST close it when the operator leaves it.
 
