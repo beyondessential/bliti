@@ -17,9 +17,9 @@ Builds BTC and what it changes in CTL, NFO, ADV, CSCR, STAT, VIEW and WEB.
 - [x] Daemon: the Bluetooth stream, with acts re-sent on change, refusals and logging
 - [x] Daemon: `bluetooth` and `bluetooth-window-left` on the `default` feed
 - [x] Daemon: gate advertising and sessions, and watch the USER button outside provisioning mode
-- [ ] Wasm: open a Bluetooth stream and send `bluetooth-act`
-- [ ] Web app: Bluetooth section on the Power and battery screen, with the turn-off confirmation and the reboot warning
-- [ ] Web app: the Status screen notice with turn-on and the countdown
-- [ ] Web app: going away for `bluetooth-off` and `window-ended`, and a reboot while off
-- [ ] Web app: the Bluetooth tile in the device view
-- [ ] Web app: the fake device, and end-to-end tests
+- [x] Wasm: open a Bluetooth stream and send `bluetooth-act`
+- [x] Web app: Bluetooth section on the Power and battery screen, with the turn-off confirmation and the reboot warning
+- [x] Web app: the Status screen notice with turn-on and the countdown
+- [x] Web app: going away for `bluetooth-off` and `window-ended`, and a reboot while off
+- [x] Web app: the Bluetooth tile in the device view
+- [x] Web app: the fake device, and end-to-end tests

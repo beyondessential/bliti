@@ -13,6 +13,7 @@ import SignIn from './SignIn.jsx'
 import Status from './Status.jsx'
 import Tailscale from './Tailscale.jsx'
 import { CLIENT_VERSION, NEEDS_CHOOSER, NOTHING_PICKED, createClient } from './client.js'
+import { clockOf } from './clock.js'
 import { FAKE_CODE } from './fake/device.js'
 import { applyBatch, entryOf, hasValue, isEnded, statusOf as statusIs } from './readings.js'
 import { loadOn, loadRecent, remember, saveOn, saveRecent, suffix } from './remembered.js'
@@ -36,7 +37,15 @@ const NOTHING_HELD = { entries: new Map(), history: new Map() }
 
 // What the application says while a device carries an act out. Only ever that it is under way: an
 // act accepted is not an act done, and nothing is left connected to say which it was (WEB).
-const UNDER_WAY = { restart: 'Restarting bliti…', reboot: 'Rebooting…', 'power-off': 'Shutting down…' }
+const UNDER_WAY = {
+	restart: 'Restarting bliti…',
+	reboot: 'Rebooting…',
+	'power-off': 'Shutting down…',
+	'bluetooth-off': 'Turning Bluetooth off…',
+}
+
+// What the application says where it offers to find a device again that is off the air (WEB).
+const OFF_AIR = 'Its Bluetooth is off. Press the USER button inside the Iti first.'
 
 // How long to wait between attempts to reach a device coming back, how long to go on trying before
 // saying it has not come back, how long to go on trying a device the phone let go of while the page
@@ -131,6 +140,13 @@ export default function App() {
 	// Whether the first batch since the channel opened has ended: until it has, the Status screen is
 	// still checking (STAT).
 	const [settled, setSettled] = useState(false)
+	// The device's clock, as the newest stamp of the last batch and when it arrived, which a countdown
+	// is drawn against (NFO).
+	const [clock, setClock] = useState(null)
+	// Whether the device reports its Bluetooth off, for the callbacks, and whether the act under way
+	// leaves it off the air when it is done: a reboot ends the window that let it be reached (WEB).
+	const offAir_ = useRef(false)
+	const staysOff_ = useRef(false)
 	const [notices, setNotices] = useState([])
 	// The latest network check the device sent while the channel has been open, from whichever screen
 	// ran it (TSCR).
@@ -230,12 +246,14 @@ export default function App() {
 	}, [])
 
 	// The device is about to carry out an act: say so until it is over (WEB). An act this build does
-	// not know is left to end the channel as anything else does.
+	// not know is treated as a power off (CTL).
 	const startGoing = useCallback(
 		(act, cause = null) => {
-			if (!UNDER_WAY[act] || going_.current) return
-			going_.current = act
-			setGoing(act)
+			if (going_.current) return
+			const known = UNDER_WAY[act] ? act : 'power-off'
+			going_.current = known
+			staysOff_.current = known === 'bluetooth-off' || (known === 'reboot' && offAir_.current)
+			setGoing(known)
 			setCause(cause)
 			toLanding()
 			note('note', `the device is carrying out ${act}`)
@@ -265,6 +283,8 @@ export default function App() {
 						pending_.current = []
 						first_.current = false
 						setHeld((held) => applyBatch(held, batch, first))
+						const stamped = clockOf(batch)
+						if (stamped) setClock(stamped)
 						setSettled(true)
 					}
 					if (!STREAMED.has(message.type)) note('in', describe(message))
@@ -473,9 +493,11 @@ export default function App() {
 		setConnected(false)
 		setPhase(null)
 		const act = going_.current
-		if (act === 'power-off') {
-			// Said for long enough to be read, then gone (WEB).
-			holding_.current = setTimeout(() => endGoing(null), TIMINGS.hold)
+		if (act === 'power-off' || staysOff_.current) {
+			// Said for long enough to be read, then gone, saying how to find a device that is off the air
+			// again (WEB).
+			const problem = staysOff_.current ? { kind: 'off-air', detail: OFF_AIR } : null
+			holding_.current = setTimeout(() => endGoing(problem), TIMINGS.hold)
 			return
 		}
 		if (act) {
@@ -658,6 +680,7 @@ export default function App() {
 		}))
 
 	const all = [...entries.values()]
+	offAir_.current = all.some((entry) => entry.name === 'bluetooth' && entry.value === 'off')
 	// The devices the application remembers that it lists: the fake device only in dev mode (WEB).
 	const listed = dev ? recent : recent?.filter((each) => each.code !== FAKE_CODE)
 
@@ -741,10 +764,14 @@ export default function App() {
 	if (going) {
 		return statusOf(
 			<section className="bar-state working" role="status">
-				<p>
-					<span className="spinner" aria-hidden="true" />
-					{UNDER_WAY[going]}
-				</p>
+				{cause === 'window-ended' ? (
+					<p>The Bluetooth window has ended.</p>
+				) : (
+					<p>
+						<span className="spinner" aria-hidden="true" />
+						{UNDER_WAY[going]}
+					</p>
+				)}
 				{cause === 'low-battery' && <p>Its battery is low.</p>}
 			</section>,
 		)
@@ -822,7 +849,7 @@ export default function App() {
 						{device.name} {device.version}
 					</p>
 				)}
-				<Readings entries={all} history={history} />
+				<Readings entries={all} history={history} clock={clock} />
 			</>,
 		)
 	}
@@ -840,6 +867,8 @@ export default function App() {
 				<Status
 					key={channel}
 					rows={statusRows(all, settled)}
+					entries={all}
+					clock={clock}
 					onChange={changeNetwork}
 					opening={asking === 'open'}
 					note={networkNote}

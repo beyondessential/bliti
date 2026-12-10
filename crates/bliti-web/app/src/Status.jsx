@@ -5,14 +5,18 @@
 import { Fragment, useState } from 'react'
 
 import { useActs } from './acts.js'
+import { formatCountdown, useNow, windowLeft } from './clock.js'
 import { ROW_ACTS, tailscaleRowAct, tamanuRowAct, verdict } from './services.js'
 import { IN_PROGRESS, NOT_WELL, WARNING, WELL } from './status.js'
 
-/// The rows and Advanced, beneath the title the application gives the screen. The Tailscale and
-/// Tamanu streams last as long as the screen shows (STAT). `opening` says the session the network row
-/// opens is waiting on the device, and `note` is what the row says of it (NSET).
+/// The rows and Advanced, beneath the title the application gives the screen, with a notice above the
+/// rows while the device's Bluetooth is off. The Tailscale, Tamanu and Bluetooth streams last as long
+/// as the screen shows (STAT). `opening` says the session the network row opens is waiting on the
+/// device, and `note` is what the row says of it (NSET).
 export default function Status({
 	rows,
+	entries,
+	clock,
 	onChange,
 	opening,
 	note,
@@ -27,10 +31,12 @@ export default function Status({
 }) {
 	const tailscale = useActs(client, 'tailscale', channel, { onActivity, onEvent, onResult })
 	const tamanu = useActs(client, 'tamanu', channel, { onActivity, onEvent })
+	const bluetooth = useActs(client, 'bluetooth', channel, { onActivity, onEvent })
 	const reported = rows.tailscale && !rows.tailscale.checking
 
 	return (
 		<>
+			<BluetoothOff entries={entries} clock={clock} stream={bluetooth} />
 			<section>
 				<h2>Status</h2>
 				<ul className="health">
@@ -71,6 +77,35 @@ export default function Status({
 				)}
 			</div>
 		</>
+	)
+}
+
+/// While the device reports its Bluetooth off, which it can only be reached in a window: that it goes
+/// off the air when the window ends, counting down, and turning Bluetooth on beside it where the
+/// device lists it, unconfirmed (STAT).
+function BluetoothOff({ entries, clock, stream }) {
+	const off = entries.some((entry) => entry.name === 'bluetooth' && entry.value === 'off')
+	const window = entries.find((entry) => entry.name === 'bluetooth-window-left')
+	const now = useNow(off)
+	if (!off) return null
+	const left = windowLeft(window, clock, now)
+	const offered = stream.acts?.includes('turn-on')
+
+	return (
+		<section className="bar-state bluetooth-off" aria-label="Bluetooth is off">
+			<p>
+				<strong>Bluetooth is off.</strong>{' '}
+				{left === null ? 'The Iti goes off the air when the window ends.' : `The Iti goes off the air in ${formatCountdown(left)}.`}
+			</p>
+			{offered && (
+				<div className="row">
+					<button onClick={() => stream.ask('turn-on')} disabled={stream.asking !== null}>
+						Turn Bluetooth on
+					</button>
+				</div>
+			)}
+			{stream.reason && <p className="why reason">{stream.reason.text}</p>}
+		</section>
 	)
 }
 

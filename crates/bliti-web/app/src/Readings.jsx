@@ -7,6 +7,7 @@
 
 import { useState } from 'react'
 
+import { formatCountdown, useNow, windowLeft } from './clock.js'
 import { face, withMargin } from './Face.jsx'
 import JoinCode from './JoinCode.jsx'
 import {
@@ -36,7 +37,7 @@ import {
 } from './readings.js'
 import { channelText, securityName } from './wireless.js'
 
-export default function Readings({ entries, history }) {
+export default function Readings({ entries, history, clock }) {
 	if (entries.length === 0) {
 		return <p className="muted">Nothing reported yet.</p>
 	}
@@ -48,7 +49,7 @@ export default function Readings({ entries, history }) {
 	const tiles = []
 	for (const name of TILE_ORDER) {
 		if (!byName.has(name)) continue
-		tiles.push(renderTile(name, byName, history))
+		tiles.push(renderTile(name, byName, history, clock))
 	}
 
 	// Everything else it does not recognise, appended after the recognised. Header facts and
@@ -117,7 +118,7 @@ function textOf(entry) {
 }
 
 /// Route each recognised name to the tile that knows how to aggregate it.
-function renderTile(name, byName, history) {
+function renderTile(name, byName, history, clock) {
 	const group = byName.get(name)
 	switch (name) {
 		case 'network-address':
@@ -167,6 +168,10 @@ function renderTile(name, byName, history) {
 			)
 		case 'case-closed':
 			return <CaseTile key={name} entry={group[0]} opened={byName.get('case-last-opened')?.[0]} />
+		case 'bluetooth':
+			return (
+				<BluetoothTile key={name} entry={group[0]} window={byName.get('bluetooth-window-left')?.[0]} clock={clock} />
+			)
 		case 'battery-charge':
 			return (
 				<BatteryTile
@@ -274,6 +279,26 @@ function CaseTile({ entry, opened }) {
 					<dl>
 						<dt>{opened.traits?.found === true ? 'Found open at start' : labelOf(opened.name)}</dt>
 						<dd>{hasValue(opened) ? formatAgo(opened.value) : (reasonOf(opened) ?? '—')}</dd>
+					</dl>
+				</div>
+			)}
+		</Tile>
+	)
+}
+
+/// Bluetooth: headline whether it is on, and reveal the time left in the window that has a device
+/// whose Bluetooth is off on the air, counting down (VIEW).
+function BluetoothTile({ entry, window, clock }) {
+	const now = useNow(Boolean(window))
+	const left = windowLeft(window, clock, now)
+	return (
+		<Tile label={labelOf(entry.name)} more={reasonOf(entry) || window} tone={tone(entry)} face={headline(entry)}>
+			<Reveal entry={entry} scale={null} series={null} />
+			{window && (
+				<div className="revealed">
+					<dl>
+						<dt>{labelOf(window.name)}</dt>
+						<dd>{left === null ? (reasonOf(window) ?? '—') : formatCountdown(left)}</dd>
 					</dl>
 				</div>
 			)}

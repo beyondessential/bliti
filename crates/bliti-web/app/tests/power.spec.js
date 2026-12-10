@@ -511,11 +511,14 @@ test.describe('when the device goes away', () => {
 		await expect(page.getByRole('status')).toHaveText('Restarting bliti…')
 	})
 
-	test('an act this build does not know is left to end the channel as anything else does', async ({ page }) => {
+	// CTL has a client treat an act it does not recognise as a power off.
+	test('an act this build does not know is treated as a power off', async ({ page }) => {
 		await openChannel(page)
 		await emit(page, message({ type: 'going-away', act: 'hibernate', cause: 'manual-control' }))
-		await expect(page.getByRole('status')).toHaveCount(0)
-		await expect(page.getByRole('button', { name: 'Advanced' })).toBeVisible()
+		await expect(page.getByRole('status')).toHaveText('Shutting down…')
+		await closeChannel(page)
+		await expect(page.getByRole('button', { name: 'Find my Iti' })).toBeVisible()
+		expect(await page.evaluate(() => window.__blitiReconnects)).toBe(0)
 	})
 
 	test('after a reboot, the device is reached again on its own once it is back', async ({ page }) => {
