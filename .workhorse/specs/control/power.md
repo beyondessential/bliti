@@ -43,14 +43,19 @@ A device MUST serve any number of power streams at once, on one channel or acros
 
 Once it has accepted an act, a device MUST send `going-away`, carrying as `act` the act accepted, on the `default` feed of every channel where that feed is open, the channel of the client that asked included.
 
+A device also sends `going-away` with `act` `bluetooth-off` where it ends every connection for its Bluetooth, as [BTC](bluetooth.md) specifies.
+
 `going-away` MUST carry `cause`, saying why the device is going away:
 
 | `cause` | meaning |
 | --- | --- |
-| `manual-control` | a client asked for the act on a power stream |
+| `manual-control` | a client asked for the act, on a power stream or a Bluetooth stream |
 | `low-battery` | the device is powering off before its battery runs out, under [LOW](../battery/shutdown.md) |
+| `window-ended` | the window a press of the USER button opened has ended, under [BTC](bluetooth.md) |
 
 A client MUST treat a `going-away` whose `cause` it does not recognise as it treats one whose cause it does, by its `act`.
+
+A client MUST treat a `going-away` whose `act` it does not recognise as it treats one for `power-off`.
 
 A device MUST end every connection once it has sent `going-away` on each, and MUST then carry the act out.
 
@@ -75,4 +80,4 @@ A device MUST log an act it accepted and then failed to carry out, with the reas
 | `act` | client | the power stream | `ACT` |
 | `accepted` | device | the power stream | nothing beyond `type` |
 | `cannot-act` | device | the power stream | as [MSG](../messages.md) has it |
-| `going-away` | device | the `default` feed | `act`, `cause` |
+| `going-away` | device | the `default` feed | `act`, `cause`, where `act` is a power act or `bluetooth-off` |

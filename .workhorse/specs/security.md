@@ -124,6 +124,15 @@ Tamanu may be unavailable, wholly or in part, while it restarts.
 > [!NOTE]
 > The same session can already reboot or power off the device, under [CTL](control/power.md), which takes Tamanu away with it. A Tamanu act reaches the same software without taking the rest of the device.
 
+### A session can take a device off the air
+
+Anyone who can open a session can turn the device's Bluetooth off, under [BTC](control/bluetooth.md), which ends every session and keeps the device off the air until someone presses the USER button inside it.
+
+Anyone who presses that button can open a session during the window it opens, provided they hold the presence token, and can turn Bluetooth on again.
+
+> [!NOTE]
+> The same session can already power the device off, under [CTL](control/power.md), which also needs someone at the device to undo. What Bluetooth off adds is a device that goes on running everything else while no client can reach it.
+
 ### The board ID yields everything
 
 Anyone who learns a device's board ID can derive that device's root, and so its presence token and every one of its device keys.
@@ -136,6 +145,8 @@ Any software on a device can read its board ID, so anyone who has had access to 
 ### A device's presence is not hidden
 
 An observer who has not scanned the QR code can still tell that some bliti device is present, because the service UUID is advertised in the clear so that clients can filter a scan on it.
+
+A device whose Bluetooth is off, as [BTC](control/bluetooth.md) specifies, advertises nothing outside a window, and an observer can tell nothing of it then.
 
 ### A device can be followed
 

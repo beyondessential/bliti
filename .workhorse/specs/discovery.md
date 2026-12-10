@@ -4,7 +4,7 @@ id: ADV
 
 # Discovery and matching
 
-A device not in [provisioning mode](overview.md#provisioning-mode) advertises continuously, and a client that holds a QR code computes the expected [advertised handle](overview.md#advertised-handle) from it and matches that against the advertisements it hears.
+A device not in [provisioning mode](overview.md#provisioning-mode) advertises continuously while its Bluetooth is on, and a client that holds a QR code computes the expected [advertised handle](overview.md#advertised-handle) from it and matches that against the advertisements it hears.
 
 ## Borrowed terms
 
@@ -54,7 +54,7 @@ A local name that is not a bliti payload MUST be passed over.
 
 ## Advertising continuously
 
-A device not in provisioning mode MUST advertise whenever it is running.
+A device not in provisioning mode MUST advertise whenever it is running and its Bluetooth is on, and during a window while its Bluetooth is off, as [BTC](control/bluetooth.md) specifies.
 
 A device in provisioning mode advertises when [PRV](provisioning/overview.md) specifies.
 
