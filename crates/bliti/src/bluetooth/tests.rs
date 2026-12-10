@@ -361,7 +361,11 @@ async fn the_button_is_watched_only_while_bluetooth_is_off() {
 
 	presser.press();
 	tokio::time::sleep(Duration::from_millis(50)).await;
-	assert_eq!(bluetooth.state().window, None, "a press while on is not read");
+	assert_eq!(
+		bluetooth.state().window,
+		None,
+		"a press while on is not read"
+	);
 
 	let _session = rig.controller.session();
 	bluetooth.ask("turn-off", &Peer::default()).unwrap();
@@ -373,4 +377,53 @@ async fn the_button_is_watched_only_while_bluetooth_is_off() {
 	})
 	.await
 	.expect("a press while off opens a window");
+}
+
+/// A device whose Bluetooth is off still powers off for a low battery. While turning off is going
+/// away the shutdown is not begun, which the supply watcher asks for again a minute later (BTC, LOW).
+#[tokio::test]
+async fn a_low_battery_still_powers_off_a_device_whose_bluetooth_is_off() {
+	struct Recording(Arc<Mutex<Vec<PowerAct>>>);
+	impl System for Recording {
+		fn carry_out(&self, act: PowerAct) -> anyhow::Result<()> {
+			self.0.lock().unwrap().push(act);
+			Ok(())
+		}
+	}
+	let carried = Arc::new(Mutex::new(Vec::new()));
+	let controller = Controller::new(
+		vec![PowerAct::PowerOff],
+		Arc::new(Recording(carried.clone())),
+		Box::new(|| Box::pin(async {})),
+	);
+	let rig = Rig::new();
+	let bluetooth = Bluetooth::load(rig.store.clone(), controller.clone(), rig.clock.clone());
+
+	let session = controller.session();
+	bluetooth.ask("turn-off", &Peer::default()).unwrap();
+	controller.go(TURNED_OFF);
+	assert!(matches!(
+		controller.low_battery(|| {}),
+		Err(crate::power::NotBegun::AlreadyGoing(TURNED_OFF))
+	));
+
+	drop(session);
+	tokio::time::timeout(Duration::from_secs(1), async {
+		while controller.busy().is_some() {
+			tokio::time::sleep(Duration::from_millis(10)).await;
+		}
+	})
+	.await
+	.expect("turning off goes away and lets the slot go");
+	assert!(!bluetooth.state().on_air());
+
+	controller.low_battery(|| {}).unwrap();
+	tokio::time::timeout(Duration::from_secs(1), async {
+		while carried.lock().unwrap().is_empty() {
+			tokio::time::sleep(Duration::from_millis(10)).await;
+		}
+	})
+	.await
+	.expect("the device powers off");
+	assert_eq!(*carried.lock().unwrap(), vec![PowerAct::PowerOff]);
 }
