@@ -66,6 +66,20 @@ impl Store {
 		write_atomically(&self.state, &StateFile { on })
 	}
 
+	/// Whether a setting is kept at all, as a device never turned off holds none.
+	pub fn held(&self) -> io::Result<bool> {
+		self.state.try_exists()
+	}
+
+	/// Forget whether Bluetooth was turned off, as provisioning does, so it is on (PDSK).
+	pub fn forget(&self) -> io::Result<()> {
+		match fs::remove_file(&self.state) {
+			Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
+			other => other?,
+		}
+		fs::File::open(self.state.parent().unwrap_or(Path::new(".")))?.sync_all()
+	}
+
 	/// When the window open now was opened, where one is.
 	pub fn window(&self) -> io::Result<Option<u64>> {
 		match fs::read(&self.window) {

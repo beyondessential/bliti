@@ -140,8 +140,8 @@ The step MUST report:
 
 | done-state | where |
 | --- | --- |
-| `done` | each file of the Iti's software is installed as [Installing the Iti's software](#installing-the-itis-software) has it, bliti's service is enabled, the network packages are wholly installed, and each service of [The network's services](#the-networks-services) is in its state |
-| `not-done` | the disk holds a system, and a file of the Iti's software is missing or differs, bliti's service is not enabled, a network package is not wholly installed, or a service of [The network's services](#the-networks-services) is in another state |
+| `done` | each file of the Iti's software is installed as [Installing the Iti's software](#installing-the-itis-software) has it, bliti's service is enabled, the network packages are wholly installed, each service of [The network's services](#the-networks-services) is in its state, and the disk's system holds no Bluetooth setting |
+| `not-done` | the disk holds a system, and a file of the Iti's software is missing or differs, bliti's service is not enabled, a network package is not wholly installed, a service of [The network's services](#the-networks-services) is in another state, or the disk's system holds a Bluetooth setting |
 | `unknown` | the disk cannot be found or read, it holds no system to install into, its root volume cannot be opened, or the medium carries no software to install |
 
 The step MUST NOT need the carried packages to determine its done-state.
@@ -157,6 +157,10 @@ The step MUST enable bliti's service, `bliti.service`, with a symbolic link at `
 The Iti's software MUST run bliti's daemon configuring the network as [NET](../network/overview.md) has it, through iwd, hostapd and systemd-networkd.
 
 The Iti's software MUST run bliti's daemon recording the configuration it holds in `/var/lib/bliti/network.json`.
+
+The Iti's software MUST run bliti's daemon keeping whether its Bluetooth is on, as [BTC](../control/bluetooth.md) has it, in `/var/lib/bliti/bluetooth.json`, which is the disk's system's Bluetooth setting.
+
+The step MUST remove the disk's system's Bluetooth setting, where it holds one, so the device comes back with Bluetooth on.
 
 The step MUST fail, saying so, where the disk holds no root filesystem to install into, or the medium carries no software to install.
 
@@ -177,9 +181,9 @@ The step MUST NOT start a service of the disk's system while it installs the car
 
 The step MUST put each service of [The network's services](#the-networks-services) in its state.
 
-The step MUST flush what it writes to the disk, and MUST pass only once each file reads back as the medium carries it, the link reads back to `/etc/systemd/system/bliti.service`, the network packages read back as wholly installed, and each service of [The network's services](#the-networks-services) reads back in its state.
+The step MUST flush what it writes to the disk, and MUST pass only once each file reads back as the medium carries it, the link reads back to `/etc/systemd/system/bliti.service`, the network packages read back as wholly installed, each service of [The network's services](#the-networks-services) reads back in its state, and no Bluetooth setting reads back.
 
-Where the disk already holds each file of the Iti's software, bliti's service is enabled, the network packages are wholly installed and each service of [The network's services](#the-networks-services) is in its state, the step MUST pass without writing.
+Where the disk already holds each file of the Iti's software, bliti's service is enabled, the network packages are wholly installed, each service of [The network's services](#the-networks-services) is in its state and no Bluetooth setting is held, the step MUST pass without writing.
 
 ### The network's services
 

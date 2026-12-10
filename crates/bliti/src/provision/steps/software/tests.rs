@@ -732,3 +732,37 @@ async fn a_failed_install_fails_the_step_and_leaves_nothing_open() {
 	let state = bench.state.lock().unwrap();
 	assert_eq!((state.mounts, state.mappings), (0, 0));
 }
+
+/// Where the system on the bench keeps its Bluetooth setting.
+fn bluetooth_setting(bench: &Disk) -> PathBuf {
+	bench.root.join("var/lib/bliti/bluetooth.json")
+}
+
+// spec: PDSK#done-state-of-the-step-software
+#[tokio::test]
+async fn a_system_holding_a_bluetooth_setting_is_not_done() {
+	let bench = system();
+	installed(&bench);
+	write(&bluetooth_setting(&bench), br#"{"on":false}"#, 0o644);
+	let done = step(&bench).done().await;
+	assert_eq!(done.state, DoneState::NotDone);
+	assert_eq!(done.why.unwrap(), "the Iti keeps a Bluetooth setting");
+}
+
+// A reprovisioned Iti comes back with Bluetooth on, even where its disk already held the medium's
+// system and the step `disk` wrote nothing (BTC).
+// spec: PDSK#installing-the-itis-software
+#[tokio::test]
+async fn running_the_step_turns_bluetooth_back_on() {
+	let bench = system();
+	installed(&bench);
+	write(&bluetooth_setting(&bench), br#"{"on":false}"#, 0o644);
+	let report = ran(&bench).await;
+	assert_eq!(report.state, StepState::Passed, "{:?}", report.reason);
+	assert!(!bluetooth_setting(&bench).exists());
+	assert_eq!(step(&bench).done().await.state, DoneState::Done);
+
+	let store = setting(&bench.root);
+	assert!(store.on().unwrap(), "the daemon reads Bluetooth on");
+	assert_installed(&bench);
+}

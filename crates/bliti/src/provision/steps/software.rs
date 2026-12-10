@@ -16,12 +16,15 @@ use walkdir::WalkDir;
 
 use self::network::{DEBS, Installer, Native, Status, carried, set_units, unset};
 use super::{IMAGES, blocking};
-use crate::provision::{
-	context::Context,
-	luks::Luks,
-	step::{Done, Step},
-	storage::{Storage, single_disk},
-	system::{link, open_root, read, replace_with_mode},
+use crate::{
+	bluetooth,
+	provision::{
+		context::Context,
+		luks::Luks,
+		step::{Done, Step},
+		storage::{Storage, single_disk},
+		system::{link, open_root, read, replace_with_mode},
+	},
 };
 
 mod network;
@@ -170,6 +173,10 @@ impl Step for Software {
 			}
 			install_packages(root, &debs, &*installer)?;
 			set_units(root, &*installer)?;
+			// spec: PDSK the step removes the disk's system's Bluetooth setting
+			setting(root)
+				.forget()
+				.map_err(|err| format!("cannot turn the Iti's Bluetooth back on: {err}"))?;
 			let lacks = lacks(root, &files, &*installer);
 			if lacks.is_empty() {
 				Ok(())
@@ -265,7 +272,28 @@ fn lacks(root: &Path, files: &[File], installer: &dyn Installer) -> Vec<String> 
 		.chain(unenabled(root))
 		.chain(packages)
 		.chain(unset(root, installer))
+		.chain(bluetooth_held(root))
 		.collect()
+}
+
+/// The Bluetooth setting of the system whose root filesystem is at `root` (BTC, PDSK).
+fn setting(root: &Path) -> bluetooth::Store {
+	let under = |path: &str| root.join(path.trim_start_matches('/'));
+	bluetooth::Store::new(
+		under(bluetooth::store::STATE_PATH),
+		under(bluetooth::store::WINDOW_PATH),
+	)
+}
+
+/// What says the system at `root` holds a Bluetooth setting, if it does.
+fn bluetooth_held(root: &Path) -> Option<String> {
+	match setting(root).held() {
+		Ok(false) => None,
+		Ok(true) => Some("the Iti keeps a Bluetooth setting".to_owned()),
+		Err(err) => Some(format!(
+			"cannot read whether the Iti keeps a Bluetooth setting: {err}"
+		)),
+	}
 }
 
 /// What the root filesystem at `root` lacks of `file`, if anything.

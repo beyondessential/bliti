@@ -1,7 +1,7 @@
 # Bluetooth off, and the USER button window
 
 Scenarios that show a device's Bluetooth can be turned off from the application and back on through the USER button.
-Ticked cases are covered by automated tests: the daemon's in `crates/bliti/src/bluetooth/tests.rs` and `crates/bliti/src/power/tests.rs`, the protocol's in `crates/bliti-core`, and the application's in `crates/bliti-web/app/tests/bluetooth.spec.js`.
+Ticked cases are covered by automated tests: the daemon's in `crates/bliti/src/bluetooth/tests.rs`, `crates/bliti/src/power/tests.rs` and `crates/bliti/src/provision/steps/software/tests.rs`, the protocol's in `crates/bliti-core`, and the application's in `crates/bliti-web/app/tests/bluetooth.spec.js`.
 The unticked ones are manual-only, each with why beneath it.
 
 ## The device
@@ -29,8 +29,7 @@ The unticked ones are manual-only, each with why beneath it.
   - Manual: a reboot ending the window rests on the system clearing `/run` at boot, and a power cut on the setting surviving on disk. Both kept across a restart are covered above.
 - [ ] On an Iti whose Bluetooth is off, Tailscale and the network keep working (verifies spec: BTC)
   - Manual: it rests on the real services, which nothing in turning Bluetooth off touches.
-- [ ] A reprovisioned Iti comes back with Bluetooth on (verifies spec: BTC)
-  - Waiting on a decision: a run that finds the disk already holding the medium's system writes nothing, so nothing turns Bluetooth back on yet. See the card's issue on reprovisioning.
+- [x] A reprovisioned Iti comes back with Bluetooth on, even where its disk already held the medium's system: the step `software` is not done while a Bluetooth setting is held, and clears it (verifies spec: BTC, PDSK)
 
 ## The application
 
