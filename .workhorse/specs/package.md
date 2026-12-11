@@ -1,0 +1,118 @@
+---
+id: PKG
+---
+
+# The bliti package
+
+Applies to the Debian package `bliti` that a Tamanu Iti installs bliti's daemon from: what it carries and declares, what installing, upgrading and removing it does to a system, how a version of it is cut, and the apt repository it is published to.
+
+## Borrowed terms
+
+| term | meaning |
+| --- | --- |
+| `pi` image | The disk image for the Raspberry Pi 5 that `linux-images` publishes, as [PMED](provisioning/medium.md#borrowed-terms) has it. |
+| BES Tools | The apt repository `third-party-builds` publishes at `https://tools.ops.tamanu.io/apt`, which holds BES's own packages and those it builds from others' sources. |
+| [conffile](https://www.debian.org/doc/debian-policy/ch-files.html#configuration-files) | A file a Debian package declares as configuration, which an upgrade keeps where it was edited locally. |
+| [purge](https://www.debian.org/doc/debian-policy/ch-maintainerscripts.html) | Removing a Debian package together with its configuration and state, where a plain removal leaves them. |
+
+## The package
+
+The package MUST be named `bliti`, for the architecture `arm64` alone.
+
+The package MUST install and run on the operating system of the `pi` image.
+
+The daemon the package carries MUST be built with every board ID source of [BID](board-id.md), the TPM's included.
+
+> [!NOTE]
+> Which sources a build can see decides which one wins the precedence, so a build without the TPM derives a different secret on a board that has one.
+
+The package's version MUST be the version the daemon it carries reports as its own, with no build tag.
+
+## What it installs
+
+The package MUST install:
+
+| file | at |
+| --- | --- |
+| bliti's daemon and command | `/usr/bin/bliti` |
+| bliti's service, `bliti.service` | `/usr/lib/systemd/system/bliti.service` |
+| the hotspot's unit, `bliti-hostapd@.service` | `/usr/lib/systemd/system/bliti-hostapd@.service` |
+| bluetoothd's configuration, making it peripheral-only as [CHN](channel.md) requires | `/usr/share/bliti/bluetoothd.conf` |
+| the drop-in pointing `bluetooth.service` at that configuration | `/usr/lib/systemd/system/bluetooth.service.d/10-bliti.conf` |
+| the drop-in keeping iwd off the hotspot's interface | `/usr/lib/systemd/system/iwd.service.d/10-bliti.conf` |
+| the drop-in making journald write the journal to disk often enough to keep a device's last minutes before a power cut, as [DEV](device.md) reports them | `/usr/lib/systemd/journald.conf.d/10-bliti.conf` |
+
+The package MUST NOT declare any conffile.
+
+The package MUST NOT install `/etc/bliti/daemon.env`, or anything else under `/etc`.
+
+The package MUST NOT install bliti's provisioning mode unit, `bliti-provision.service`.
+
+> [!NOTE]
+> Every file the package installs sits where the system's own configuration under `/etc` overrides it, so a deployment changes what it needs without editing a file the package owns, and an upgrade never stops to ask about one.
+
+`bliti.service` MUST run the daemon with the options in `/etc/bliti/daemon.env` where that file exists, and with none where it does not.
+
+## What it depends on
+
+The package MUST depend on:
+
+| package | at least | for |
+| --- | --- | --- |
+| `bluez` | | bluetoothd, which the channel runs on |
+| `iwd` | | the wireless client of [NET](network/overview.md) |
+| `hostapd` | | the hotspot |
+| `wireless-regdb` | | the regulatory domain setting |
+| `systemd` | | systemd-networkd |
+| `systemd-resolved` | 258 | per-link resolvers and DNS delegates |
+
+The package MUST depend on the shared libraries the daemon links, at the versions it was built against.
+
+The package MUST recommend `tailscale` and `bestool`, and MUST NOT depend on either.
+
+> [!NOTE]
+> `tailscale` comes from Tailscale's own repository, which a system may not have configured, and a device without either still runs and reports what it lacks, as [NFO](device-info.md) has it.
+
+## Installing, upgrading and removing
+
+Installing the package MUST NOT enable or start `bliti.service`.
+
+Installing, upgrading or removing the package MUST NOT enable, disable, mask or unmask any service.
+
+An upgrade MUST restart `bliti.service` where it is running.
+
+Where an install, upgrade or removal adds, changes or removes a file the package installs for bluetoothd, iwd or journald, it MUST restart that service where it is running.
+
+Removing the package MUST stop `bliti.service` and every instance of `bliti-hostapd@.service` that is running.
+
+Removing the package MUST leave `/var/lib/bliti` as it is.
+
+Purging the package MUST delete `/var/lib/bliti`.
+
+Where the system the package is installed into is not running, as in building an image, installing it MUST NOT start, stop or restart any service.
+
+## What an installer provides
+
+A system runs bliti as a Tamanu Iti only once whoever installs the package has also:
+
+- installed the fleet's options at `/etc/bliti/daemon.env`;
+- put each service of [The network's services](provisioning/disk.md#the-networks-services) in its state;
+- enabled `bliti.service`.
+
+## Cutting a version
+
+A version MUST be published only from a tag `v<version>` on `beyondessential/bliti`, where `<version>` is the version the daemon reports at the tagged commit.
+
+A tag whose version is not the daemon's MUST publish nothing, saying so.
+
+A version once published MUST NOT be replaced: publishing a version already published MUST fail, and leave the published package as it was.
+
+The package of each version MUST carry an attestation of the build that made it.
+
+## The repository
+
+The package MUST be published to BES Tools, in the suite `stable` and the component `main`, signed with BES Tools' key.
+
+A version MUST be handed to BES Tools by uploading its package as `s3://bes-ops-tools/bliti/<version>/bliti-aarch64-<version>.deb`, from where BES Tools takes it into the repository.
+
+Every version published MUST stay in the repository.
