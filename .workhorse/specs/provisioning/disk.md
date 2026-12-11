@@ -152,7 +152,12 @@ The step SHOULD give as its reason what is missing or differs, or why the done-s
 
 The step MUST install each file of the Iti's software in the disk's root filesystem, at the path it has under `system/`, byte for byte and with the permission bits the medium gives it.
 
-The step MUST enable bliti's service, `bliti.service`, with a symbolic link at `/etc/systemd/system/multi-user.target.wants/bliti.service` to `/etc/systemd/system/bliti.service`, in place of whatever is at that path.
+The Iti's software MUST hold each file the [bliti package](../package.md#what-it-installs) installs, at the path the package installs it to, and the fleet's options at `/etc/bliti/daemon.env`.
+
+> [!NOTE]
+> Installing the package later takes these files over where they lie, so nothing the step installed is left shadowing the package's own.
+
+The step MUST enable bliti's service, `bliti.service`, with a symbolic link at `/etc/systemd/system/multi-user.target.wants/bliti.service` to `/usr/lib/systemd/system/bliti.service`, in place of whatever is at that path.
 
 The Iti's software MUST run bliti's daemon configuring the network as [NET](../network/overview.md) has it, through iwd, hostapd and systemd-networkd.
 
@@ -177,7 +182,7 @@ The step MUST NOT start a service of the disk's system while it installs the car
 
 The step MUST put each service of [The network's services](#the-networks-services) in its state.
 
-The step MUST flush what it writes to the disk, and MUST pass only once each file reads back as the medium carries it, the link reads back to `/etc/systemd/system/bliti.service`, the network packages read back as wholly installed, and each service of [The network's services](#the-networks-services) reads back in its state.
+The step MUST flush what it writes to the disk, and MUST pass only once each file reads back as the medium carries it, the link reads back to `/usr/lib/systemd/system/bliti.service`, the network packages read back as wholly installed, and each service of [The network's services](#the-networks-services) reads back in its state.
 
 Where the disk already holds each file of the Iti's software, bliti's service is enabled, the network packages are wholly installed and each service of [The network's services](#the-networks-services) is in its state, the step MUST pass without writing.
 
