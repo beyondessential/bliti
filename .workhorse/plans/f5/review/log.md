@@ -53,4 +53,32 @@ Checkpoint before round 2: shellcheck clean over all seven `packaging/deb/` scri
 
 Reviewers: bugs (Sonnet), security (Opus), design and architecture (Opus), repository conventions (Sonnet), and test coverage against PKG's criteria (Sonnet) in place of performance, which round 1 exhausted. Each brief carried round 1's fixes and decisions, so a settled finding is not raised again, and the round-1 fixes are themselves in scope.
 
-Findings: pending.
+Findings: the five reviewers reported 1 critical, 17 suggestion and 15 nit. Confirming each against the code, and folding the duplicates between reviewers, left 1 critical, 13 suggestion and 9 nit filed. Again no reviewer found prompt-injection text, and `AGENTS.md` is still byte-identical to the base's.
+
+Confirmed against the code before filing:
+
+- The dependency checks in `packaging/deb/test.sh` match a substring of the whole `Depends` string, which always holds `systemd-resolved (>= 258)`, so the plain `systemd` check cannot fail.
+- Round 1's validation landed in the package's build alone. `provision/build.sh` reads the same rows and passes them to `install -D -m` while running as root, so the `../` and `4755` cases are still open there.
+- `release-plz.yml`'s checkouts leave `persist-credentials` at its default, writing a tag-pushing token into `.git/config`.
+- `ci.yml` pins no permissions where `cd.yml`, `formal.yml`, `provision-image.yml`, `release-plz.yml` and `release.yml` all pin `contents: read`.
+- `install -D` was said to take its directory modes from the umask. It does not: under `umask 077` every parent still comes out `drwxr-xr-x`, so that finding was filed and skipped as wrong.
+
+The critical is PDSK's done-state against PKG's upgrade rule. Putting the `software` step on the package's vendor paths makes the step and dpkg co-owners of them, and PDSK reports `not-done` where a file "differs". So a device that has run `apt upgrade bliti` reports not-done for good, and re-running the step writes the medium's older binary over the package's while dpkg goes on reporting the newer one. What the done-state should mean once the package owns the paths is a product decision, so it is recorded as needing the user and put to them.
+
+Triage: four themes and two standing alone.
+
+- **The package test cannot catch what it claims to** (fix): the substring dependency match, the layout check ignoring content, no library version or TPM library asserted, the daemon's own failing restart never exercised, round 1's validation untested, and the helpers defined twice.
+- **`services/files` and its consumers** (fix): the contract enforced by one of two root-running readers, the misnamed fourth column, the binary installed by a function that claims to install only what it names, and the paths written out again in every service file's header.
+- **Release and CI plumbing** (fix): the persisted token, the unpinned permissions, the keyrings directory the snippet never makes, the S3 key naming the daemon's version where the file carries the package's, the composite action's overstated comment, and `target/deb` never being cleared.
+- **Left as they are** (skip): a failed release leaving a tag behind, `install-device`'s `/tmp` staging, the loop's own log being committed, and a newer patch pin than the sibling workflows.
+- Standing alone: the critical, and the umask finding skipped as wrong.
+
+Fixed, in three groups over disjoint trees:
+
+- One validated reader, `services/read-files`, which both builders go through, with `services/read-files-test.sh` covering it: 27 checks over refused modes, `..` components, leading slashes, quotes and malformed units. Mutation-tested by loosening each pattern, which turns eleven of them red. The binary's install moved out of `install_layout` to its call sites, the fourth column renamed to `restarts`, and the install paths dropped from the service files' own headers.
+- The package test: whole-entry dependency matching, `libc6`, `libdbus-1-3` and a `libtss2-` library each asserted with a version and every `lib*` entry required to carry one, the installed unit checked for `EnvironmentFile=-`, every installed file compared against its source with `cmp`, `bliti.service` added to the upgrade's failing-restart list, and the helpers moved to `packaging/deb/checks.sh` and mounted in. Each new or tightened check was shown to go red against a deliberately doctored package.
+- The plumbing: `persist-credentials: false` on both release-plz checkouts, which is what release-plz's own quickstart does; `permissions: contents: read` on `ci.yml`; the cache key computed once into a step output; `target/deb` cleared by the `deb` recipe; and the handover named by the package's version through `version.sh`.
+
+PKG gained three criteria to match: the S3 key names the package's own version, a tag naming a commit off the default branch publishes nothing and runs nothing that commit carries, and the installer checks the signing key against a published fingerprint. The fingerprint itself still has to come from whoever runs BES Tools.
+
+Not folded: `services/read-files-test.sh`, `packaging/deb/checks.sh` and `provision/test.sh` each carry their own `pass`/`fail`/`check`. They sit in three separate trees, which is how the repository already had it, and collapsing them would pull `provision/` into the change for no gain.
