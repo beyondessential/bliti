@@ -183,7 +183,7 @@ impl Step for Software {
 			install_packages(root, &debs, &*installer)?;
 			set_units(root, &*installer)?;
 			// spec: PDSK the step removes the disk's system's Bluetooth setting
-			setting(root)
+			bluetooth::Setting::under(root)
 				.forget()
 				.map_err(|err| format!("cannot turn the Iti's Bluetooth back on: {err}"))?;
 			let lacks = lacks(root, &files, &owned, &*installer);
@@ -307,14 +307,9 @@ fn lacks(
 		.collect()
 }
 
-/// The Bluetooth setting of the system whose root filesystem is at `root` (BTC, PDSK).
-fn setting(root: &Path) -> bluetooth::Setting {
-	bluetooth::Setting::new(root.join(bluetooth::store::STATE_PATH.trim_start_matches('/')))
-}
-
 /// What says the system at `root` holds a Bluetooth setting, if it does.
 fn bluetooth_held(root: &Path) -> Option<String> {
-	match setting(root).held() {
+	match bluetooth::Setting::under(root).held() {
 		Ok(false) => None,
 		Ok(true) => Some("the Iti keeps a Bluetooth setting".to_owned()),
 		Err(err) => Some(format!(

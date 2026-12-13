@@ -917,7 +917,7 @@ async fn running_the_step_turns_bluetooth_back_on() {
 	assert!(!bluetooth_setting(&bench).exists());
 	assert_eq!(step(&bench).done().await.state, DoneState::Done);
 
-	let store = setting(&bench.root);
+	let store = bluetooth::Setting::under(&bench.root);
 	assert!(store.on().unwrap(), "the daemon reads Bluetooth on");
 	assert_installed(&bench);
 }

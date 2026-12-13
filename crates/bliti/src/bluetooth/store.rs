@@ -52,6 +52,12 @@ impl Setting {
 		Self::new(STATE_PATH)
 	}
 
+	/// The file the daemon of the system whose root filesystem is at `root` keeps, which is what
+	/// provisioning reads and clears (PDSK).
+	pub fn under(root: &Path) -> Self {
+		Self::new(root.join(STATE_PATH.trim_start_matches('/')))
+	}
+
 	/// Whether Bluetooth is on, which it is where it has never been turned off.
 	pub fn on(&self) -> io::Result<bool> {
 		match fs::read(&self.path) {
@@ -122,8 +128,7 @@ fn write_atomically(path: &Path, value: &impl Serialize) -> io::Result<()> {
 	let directory = path.parent().unwrap_or(Path::new("."));
 	make_directory(directory)?;
 	let mut file = tempfile::NamedTempFile::new_in(directory)?;
-	// Whether a device is off the air, and whether a window is open, are the daemon's alone, as the
-	// unit's RuntimeDirectoryMode has it for the window's directory.
+	// Whether a device is off the air, and whether a window is open, are the daemon's alone.
 	#[cfg(unix)]
 	{
 		use std::os::unix::fs::PermissionsExt;
@@ -136,8 +141,9 @@ fn write_atomically(path: &Path, value: &impl Serialize) -> io::Result<()> {
 	fs::File::open(directory)?.sync_all()
 }
 
-/// Make `directory` and its parents where they are missing, readable only by the daemon, so a
-/// directory the unit made with a mode of its own is not recreated world-readable.
+/// Make `directory` and its parents where they are missing, readable only by the daemon. The mode
+/// applies only to what this creates: on a device systemd makes both directories, and their modes
+/// are the unit's StateDirectoryMode and RuntimeDirectoryMode.
 fn make_directory(directory: &Path) -> io::Result<()> {
 	let mut builder = fs::DirBuilder::new();
 	builder.recursive(true);
