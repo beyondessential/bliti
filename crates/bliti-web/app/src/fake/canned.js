@@ -44,6 +44,7 @@ export const facts = (now) => [
 	fact('memory-total', 8_589_934_592, 'quantity', {}),
 	fact('filesystem-total', 127_000_000_000, 'quantity', { filesystem: { mount: '/', device: '/dev/mmcblk0p2' } }),
 	fact('last-boot', new Date(now - 3 * 3_600_000).toISOString(), 'datetime'),
+	fact('control-protection', 'password'),
 ]
 
 // On mains and charging its built-in battery, which the curve the device answers with belongs to (CSCR).

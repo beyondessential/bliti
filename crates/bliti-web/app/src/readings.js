@@ -105,6 +105,10 @@ export const TILE_ORDER = [
 	'last-boot',
 ]
 
+// Whether control waits on the device password. The application reads it, and the device view gives it
+// no tile (VIEW).
+export const CONTROL_PROTECTION = 'control-protection'
+
 // Entries rendered inside another's reveal rather than as a tile of their own.
 export const IN_REVEAL = new Set([
 	'memory-total',

@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { useActs } from './acts.js'
+import { PasswordAsk, useGate, usePassword } from './password.jsx'
 import { loadProtocol } from './protocol.js'
 import { cameraAvailable, scan } from './scanner.js'
 import { canShare, share, useMomentary } from './share.js'
@@ -45,6 +46,31 @@ export default function SignIn({ client, channel, onActivity, onEvent, hostname,
 	)
 }
 
+/// Asking for the device password beneath the control that signs in, where the channel must be
+/// unlocked for it or the device answered `locked`, and going ahead once it is (WEB).
+function useSignInGate(stream) {
+	const gate = useGate()
+	const password = usePassword()
+	const [asking, setAsking] = useState(false)
+	const locked = stream.locked === 'sign-in'
+	const needed = gate.asks || locked
+	return {
+		password,
+		shown: asking || locked,
+		press: (send) => (needed ? setAsking(true) : send()),
+		go: (send) =>
+			password.proceed(needed, () => {
+				setAsking(false)
+				send()
+			}),
+		cancel: (then) => {
+			setAsking(false)
+			stream.dismiss()
+			then?.()
+		},
+	}
+}
+
 /// Signing in by auth key, which the screen lets go of as it closes (TSCR).
 function ByKey({ stream, nameField, named, onLink }) {
 	const [key, setKey] = useState('')
@@ -55,6 +81,8 @@ function ByKey({ stream, nameField, named, onLink }) {
 	const scanning_ = useRef(null)
 
 	useEffect(() => () => scanning_.current?.abort(), [])
+	const gate = useSignInGate(stream)
+	const send = () => stream.ask('sign-in', { method: 'auth-key', key: key.trim(), name: named })
 
 	async function startScan() {
 		const controller = new AbortController()
@@ -105,14 +133,15 @@ function ByKey({ stream, nameField, named, onLink }) {
 			{cameraFailed && <p className="why">Camera not available.</p>}
 			{nameField(false)}
 			{stream.reason && <p className="why reason">{stream.reason.text}</p>}
-			<div className="row go">
-				<button
-					disabled={!key.trim() || asking || !stream.open}
-					onClick={() => stream.ask('sign-in', { method: 'auth-key', key: key.trim(), name: named })}
-				>
-					{stream.awaiting === 'sign-in' ? 'Connecting…' : 'Connect'}
-				</button>
-			</div>
+			{gate.shown ? (
+				<PasswordAsk ask={gate.password} label="Connect" onGo={() => gate.go(send)} onCancel={() => gate.cancel()} />
+			) : (
+				<div className="row go">
+					<button disabled={!key.trim() || asking || !stream.open} onClick={() => gate.press(send)}>
+						{stream.awaiting === 'sign-in' ? 'Connecting…' : 'Connect'}
+					</button>
+				</div>
+			)}
 			<p className="muted alt">
 				No key?{' '}
 				<button className="link" onClick={onLink}>
@@ -142,16 +171,18 @@ function ByLink({ stream, nameField, named, onKey }) {
 		}
 	}, [link])
 
+	const gate = useSignInGate(stream)
 	const get = () => {
 		setAsked(true)
 		stream.ask('sign-in', { method: 'login-link', name: named })
 	}
 	const waiting = asked && !link && stream.awaiting === 'sign-in'
-	const ended = asked && !link && !waiting
+	const ended = asked && !link && !waiting && !gate.shown
+	const label = ended ? 'Get a new link' : 'Get a login link'
 
 	return (
 		<section className="form">
-			{nameField(asked && !ended)}
+			{nameField(asked && !ended && !gate.shown)}
 			{waiting && (
 				<p className="muted waiting" role="status">
 					<span className="spinner" aria-hidden="true" />
@@ -185,10 +216,11 @@ function ByLink({ stream, nameField, named, onKey }) {
 				</>
 			)}
 			{ended && <p className="why reason">{stream.reason?.text ?? 'The link has ended.'}</p>}
-			{!asked || ended ? (
+			{gate.shown && <PasswordAsk ask={gate.password} label={label} onGo={() => gate.go(get)} onCancel={() => gate.cancel(() => setAsked(false))} />}
+			{!gate.shown && (!asked || ended) ? (
 				<div className="row go">
-					<button onClick={get} disabled={stream.asking !== null || !stream.open}>
-						{ended ? 'Get a new link' : 'Get a login link'}
+					<button onClick={() => gate.press(get)} disabled={stream.asking !== null || !stream.open}>
+						{label}
 					</button>
 				</div>
 			) : null}

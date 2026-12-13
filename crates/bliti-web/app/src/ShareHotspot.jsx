@@ -1,5 +1,6 @@
 // The Share hotspot screen of SHARE: a switch letting other devices join, and the name, password and
-// QR code they join by, each change proposed as soon as the operator makes it.
+// QR code they join by, each change proposed as soon as the operator makes it, once the device
+// password is given where it is needed (WEB).
 
 import { useCallback, useId, useState } from 'react'
 
@@ -38,31 +39,37 @@ export default function ShareHotspot({ session, entries, name, onBack, guard, ..
 	const fieldId = useId()
 
 	const fresh = freshHotspot(caps, ssidOf(name), session.generated)
-	const held = session.held
+	// What the device holds, or the change as the operator made it while the device password is asked.
+	const held = own.pending ?? session.held
 	const hotspot = held?.hotspot ?? fresh
 	const on = hotspotOn(held)
 	const applying = own.phase === 'applying'
+	const busy = applying || own.asking
 	const failed = own.phase === 'failed' ? state.failure?.reason : null
 
-	const lost = editing !== null && editing !== hotspot.passphrase
+	const lost = editing !== null && editing !== (session.held?.hotspot ?? fresh).passphrase
 	const ask = useCallback(() => setLeaving(true), [])
 	useLeaveGuard(lost, guard, ask)
 
-	const propose = (what, document) => {
-		const found = own.propose(document)
+	const propose = (what, build) => {
 		setChanging(what)
+		const found = own.propose(build, { onProblem: (problem) => setProblem({ what, reason: problem.reason }) })
 		setProblem(found ? { what, reason: found.reason } : null)
 		return !found
 	}
 
-	const turn = () => propose('switch', on ? stopHotspot(state.inForce) : startHotspot(state.inForce, fresh))
+	const turn = () => {
+		const was = on
+		propose('switch', (document) => (was ? stopHotspot(document) : startHotspot(document, fresh)))
+	}
 
 	const save = () => {
 		if (!passphraseFits(editing)) {
 			setProblem({ what: 'passphrase', reason: LENGTH })
 			return
 		}
-		propose('passphrase', setHotspotPassphrase(state.inForce, editing, fresh))
+		const typed = editing
+		propose('passphrase', (document) => setHotspotPassphrase(document, typed, fresh))
 	}
 
 	// A passphrase saved is the one shown, and the field closes.
@@ -122,10 +129,11 @@ export default function ShareHotspot({ session, entries, name, onBack, guard, ..
 								role="switch"
 								aria-checked={on}
 								aria-labelledby={`${fieldId}-switch`}
-								disabled={applying}
+								disabled={busy}
 								onClick={turn}
 							/>
 						</div>
+						{own.asking && changing === 'switch' && own.ask(on ? 'Turn on' : 'Turn off')}
 						{why('switch') && <p className="why">{why('switch')}</p>}
 						{!on && wifi && (
 							<p className="muted running">
@@ -168,28 +176,32 @@ export default function ShareHotspot({ session, entries, name, onBack, guard, ..
 									{on && !why('passphrase') && (
 										<p className="muted hint">Devices already connected will need to reconnect with the new password.</p>
 									)}
-									<div className="row save">
-										<button onClick={save} disabled={applying}>
-											{applying && changing === 'passphrase' && <span className="spinner" aria-hidden="true" />}
-											Save
-										</button>
-										<button
-											className="secondary"
-											disabled={applying}
-											onClick={() => {
-												setEditing(null)
-												setProblem(null)
-											}}
-										>
-											Cancel
-										</button>
-									</div>
+									{own.asking && changing === 'passphrase' ? (
+										own.ask('Save', () => setEditing(null))
+									) : (
+										<div className="row save">
+											<button onClick={save} disabled={applying}>
+												{applying && changing === 'passphrase' && <span className="spinner" aria-hidden="true" />}
+												Save
+											</button>
+											<button
+												className="secondary"
+												disabled={applying}
+												onClick={() => {
+													setEditing(null)
+													setProblem(null)
+												}}
+											>
+												Cancel
+											</button>
+										</div>
+									)}
 								</>
 							)}
 							<JoinCode ssid={hotspot.ssid} passphrase={hotspot.passphrase} />
 							{editing === null && (
 								<div className="links">
-									<button className="link" disabled={applying} onClick={() => setEditing(hotspot.passphrase)}>
+									<button className="link" disabled={busy} onClick={() => setEditing(hotspot.passphrase)}>
 										Change password
 									</button>
 								</div>

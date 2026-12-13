@@ -3,7 +3,9 @@
 
 import { useEffect, useRef, useState } from 'react'
 
-import { writable } from './network.js'
+import { check } from './capabilities.js'
+import { validate, withheld, writable } from './network.js'
+import { PasswordAsk, useGate, usePassword } from './password.jsx'
 import { Title } from './Screen.jsx'
 import { cablePlugged, uplink, useCable, waysOf, waysOn } from './setup.js'
 import { Way } from './Status.jsx'
@@ -54,20 +56,88 @@ export function SetupFrame({ title, onBack, session, reconnecting, onReopen, lea
 	)
 }
 
-/// The number of the proposal a screen made through the session, and where it is: null until the
-/// screen proposes, and once another proposal has been made since.
+/// The proposal a screen makes through the session, and where it is: `phase` is null until the screen
+/// proposes, and once another proposal has been made since.
+///
+/// A change is given as how to build its document from the configuration the device holds. Where the
+/// channel must be unlocked for it, or the document carries a secret the device withheld, the device
+/// password is asked for first (`asking`, with `pending` the document as it would be proposed), and
+/// again where the device answered `locked`. Once unlocked, the document is built again from the
+/// configuration the device then sends, with its secrets in full, and proposed (WEB, NSET).
 export function useOwnProposal(session) {
+	const gate = useGate()
+	const password = usePassword()
 	const [mine, setMine] = useState(null)
-	const phase = mine !== null && mine === session.proposals ? session.phase : null
+	// The change waiting on the password, and whether the device has unlocked the channel for it.
+	const [waiting, setWaiting] = useState(null)
+	const sent = useRef(null)
+	const { state } = session
+	const ours = mine !== null && mine === session.proposals
+	const locked = ours && state.locked
+
+	const send = (change) => {
+		const document = change.build(state.inForce)
+		const problem = session.propose(document)
+		if (problem) return problem
+		setMine(session.proposals + 1)
+		sent.current = change
+		change.then?.(document)
+		return null
+	}
+
+	// Answered `locked`: nothing was saved, so it is asked for again.
+	useEffect(() => {
+		if (!locked || !sent.current) return
+		setMine(null)
+		password.reset()
+		setWaiting({ ...sent.current, unlocked: false })
+	}, [locked, password.reset])
+
+	// Unlocked, and the device has sent its secrets: proposed.
+	useEffect(() => {
+		if (!waiting?.unlocked || !writable(state) || withheld(waiting.build(state.inForce))) return
+		setWaiting(null)
+		const problem = send(waiting)
+		if (problem) waiting.onProblem?.(problem)
+	})
+
 	return {
-		phase,
-		// Propose `document`, returning the problem that kept it from being proposed, if any.
-		propose: (document) => {
-			const problem = session.propose(document)
-			if (!problem) setMine(session.proposals + 1)
-			return problem
+		phase: ours && !locked ? session.phase : null,
+		asking: waiting !== null,
+		pending: waiting ? waiting.build(state.inForce) : null,
+		// Propose the document `build` makes of the configuration held, returning the problem that kept
+		// it from being proposed, if any. `then` is told the document once it is proposed, and
+		// `onProblem` of a problem found only once the password is given.
+		propose: (build, { then, onProblem } = {}) => {
+			const change = { build: typeof build === 'function' ? build : () => build, then, onProblem }
+			const document = change.build(state.inForce)
+			const secret = withheld(document)
+			if (!secret) {
+				const problem = validate(document) ?? check(document, state.capabilities)
+				if (problem) return problem
+			}
+			if (!gate.asks && !secret) return send(change)
+			password.reset()
+			setWaiting({ ...change, unlocked: false })
+			return null
 		},
-		forget: () => setMine(null),
+		// The password asked beneath the control the operator changed, going ahead in its words.
+		ask: (label, onCancel) =>
+			waiting && (
+				<PasswordAsk
+					ask={{ ...password, checking: password.checking || waiting.unlocked }}
+					label={label}
+					onGo={() => password.proceed(true, () => setWaiting((held) => held && { ...held, unlocked: true }))}
+					onCancel={() => {
+						setWaiting(null)
+						onCancel?.()
+					}}
+				/>
+			),
+		forget: () => {
+			setMine(null)
+			setWaiting(null)
+		},
 	}
 }
 
@@ -148,12 +218,12 @@ export function CableScreen({ session, entries, onBack, onDone, ...frame }) {
 	const plugged = cablePlugged(entries)
 	const inUse = uplink(entries)?.way === 'cable'
 	const [inUseAtOpen] = useState(inUse)
-	const proposed = own.phase !== null
+	const proposed = own.phase !== null || own.asking
 
 	// Wifi stays on until there is a cable to move to (NSET).
 	useEffect(() => {
 		if (on || !plugged || proposed || problem || !writable(state)) return
-		setProblem(own.propose(useCable(state.inForce)))
+		setProblem(own.propose((held) => useCable(held), { onProblem: setProblem }))
 	})
 
 	useEffect(() => {
@@ -161,14 +231,14 @@ export function CableScreen({ session, entries, onBack, onDone, ...frame }) {
 	})
 
 	let body
-	if (own.phase === 'applying' || (!on && plugged && !proposed && !problem)) {
+	if (own.asking || own.phase === 'applying' || (!on && plugged && !proposed && !problem)) {
 		body = (
 			<>
 				<p className="lead">
 					<span className="spinner" aria-hidden="true" />
 					Switching to the cable
 				</p>
-				<p className="muted">This can take a moment.</p>
+				{own.asking ? own.ask('Use the cable', onBack) : <p className="muted">This can take a moment.</p>}
 			</>
 		)
 	} else if (own.phase === 'failed' || problem) {

@@ -13,6 +13,7 @@ import {
 	HEADER,
 	IN_REVEAL,
 	BUILT_IN,
+	CONTROL_PROTECTION,
 	TILE_ORDER,
 	batteryName,
 	formatAgo,
@@ -52,9 +53,10 @@ export default function Readings({ entries, history }) {
 	}
 
 	// Everything else it does not recognise, appended after the recognised. Header facts and
-	// in-reveal entries are not tiles of their own.
+	// in-reveal entries are not tiles of their own, and nor is control protection.
 	for (const [name, group] of byName) {
 		if (HEADER.includes(name) || TILE_ORDER.includes(name) || IN_REVEAL.has(name)) continue
+		if (name === CONTROL_PROTECTION) continue
 		tiles.push(<GenericTile key={name} label={labelOf(name)} entries={group} history={history} />)
 	}
 

@@ -4,6 +4,7 @@ import Connect from './Connect.jsx'
 import JoinWifi from './JoinWifi.jsx'
 import Network from './Network.jsx'
 import { useOfflineReady } from './offline.js'
+import { Gate, useGateState } from './password.jsx'
 import Power from './Power.jsx'
 import Readings, { identityOf } from './Readings.jsx'
 import { Activity, Title, TitleTaps, useDevMode } from './Screen.jsx'
@@ -637,13 +638,19 @@ export default function App() {
 		note('note', 'disconnected')
 	}
 
+	const all = [...entries.values()]
+	// Whether to ask for the device password, and unlocking the channel with it (WEB).
+	const gate = useGateState({ client, channel, connected, entries: all, onActivity: note })
+
 	// Every screen: whatever it holds, and the activity record beneath it in dev mode (WEB).
 	const shell = (body) => (
 		<TitleTaps.Provider value={tap}>
-			<main>
-				{body}
-				{dev && <Activity log={log} />}
-			</main>
+			<Gate.Provider value={gate}>
+				<main>
+					{body}
+					{dev && <Activity log={log} />}
+				</main>
+			</Gate.Provider>
 		</TitleTaps.Provider>
 	)
 
@@ -657,7 +664,6 @@ export default function App() {
 			channel: entry.traits?.channel?.number,
 		}))
 
-	const all = [...entries.values()]
 	// The devices the application remembers that it lists: the fake device only in dev mode (WEB).
 	const listed = dev ? recent : recent?.filter((each) => each.code !== FAKE_CODE)
 

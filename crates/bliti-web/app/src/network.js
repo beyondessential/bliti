@@ -135,6 +135,56 @@ export function changes(edit, inForce, inForceKeys) {
 	return count
 }
 
+// Secrets
+
+/// The members of a wireless candidate's security a device withholds from a channel that is not
+/// unlocked (NET). The hotspot passphrase is not one.
+const SECRETS = {
+	psk: ['passphrase'],
+	sae: ['passphrase'],
+	'psk-sae': ['passphrase'],
+	enterprise: ['password', 'client-key', 'client-key-passphrase'],
+}
+
+const secretsOf = (candidate) => SECRETS[candidate?.security?.kind] ?? []
+
+/// Whether a document carries a secret the device withheld, which is never proposed (WEB).
+export function withheld(document) {
+	return (document?.attachments ?? []).some((candidate) => secretsOf(candidate).some((member) => candidate.security[member] === null))
+}
+
+/// The document as a device sends it to a channel that is not unlocked: each secret it holds as null.
+export function withholding(document) {
+	const attachments = (document?.attachments ?? []).map((candidate) => {
+		const members = secretsOf(candidate).filter((member) => candidate.security[member] !== undefined)
+		if (members.length === 0) return candidate
+		return { ...candidate, security: { ...candidate.security, ...Object.fromEntries(members.map((member) => [member, null])) } }
+	})
+	return { ...document, attachments }
+}
+
+/// `document` with each secret still withheld in it filled from `from`, the configuration the device
+/// sent once the channel was unlocked, candidate by candidate as `match` pairs them. A secret the
+/// operator replaced is theirs, and is kept (WEB).
+export function fillWithheld(document, from, match = (index) => from?.attachments?.[index]) {
+	if (!document?.attachments) return document
+	const attachments = document.attachments.map((candidate, index) => {
+		const members = secretsOf(candidate).filter((member) => candidate.security[member] === null)
+		const source = members.length > 0 ? match(index) : null
+		if (!source?.security) return candidate
+		const filled = { ...candidate.security }
+		for (const member of members) filled[member] = source.security[member] ?? null
+		return { ...candidate, security: filled }
+	})
+	return { ...document, attachments }
+}
+
+/// The edit with each withheld secret filled from `document`, matched by key.
+function fillEdit(edit, keys, document) {
+	const filled = fillWithheld(edit.document, document, (index) => document?.attachments?.[keys.indexOf(edit.keys[index])])
+	return filled === edit.document ? edit : { ...edit, document: filled }
+}
+
 // The session
 
 /// A session not yet answered.
@@ -162,6 +212,11 @@ export function opening() {
 		failure: null,
 		refused: false,
 		problem: null,
+		// Whether the device answered the last proposal `locked`, which asks for the device password
+		// beside apply (NSCR).
+		locked: false,
+		// The stage a proposal left, to return to where the device answers it `locked`.
+		before: null,
 		states: null,
 		networks: null,
 		spectrum: null,
@@ -253,7 +308,9 @@ export function reduce(state, action) {
 		case 'select':
 			return { ...state, selected: action.key }
 		case 'reset':
-			return writable(state) ? editing(state) : state
+			return writable(state) ? { ...editing(state), locked: false } : state
+		case 'unasked':
+			return { ...state, locked: false }
 		case 'problem':
 			return {
 				...state,
@@ -263,6 +320,8 @@ export function reduce(state, action) {
 		case 'proposed':
 			return {
 				...state,
+				before: { stage: state.stage, failure: state.failure, refused: state.refused, proposed: state.proposed },
+				locked: false,
 				stage: 'applying',
 				edit: action.edit,
 				proposed: clone(action.edit),
@@ -319,6 +378,8 @@ function fromDevice(state, event) {
 			return refusal(state, message)
 		case 'cannot-act':
 			return actFailed(state, message)
+		case 'locked':
+			return lockedOut(state)
 		case 'networks':
 			return { ...state, networks: Array.isArray(message['access-points']) ? message['access-points'] : [], act: null }
 		case 'spectrum':
@@ -335,6 +396,15 @@ function failureOf(message) {
 /// An act the device could not carry out: a survey or a scan, named by `act` (CFG).
 function actFailed(state, message) {
 	return state.act?.type === message.act ? { ...state, act: { ...state.act, failure: failureOf(message) } } : state
+}
+
+/// A proposal the device answered `locked`, on a channel not unlocked: nothing was saved, and the
+/// operator goes back to the stage they proposed from, with their edits, to be asked for the device
+/// password beside apply (NSCR).
+function lockedOut(state) {
+	if (!state.awaiting) return state
+	const before = state.before ?? { stage: 'editing', failure: null, refused: false, proposed: null }
+	return { ...state, ...before, awaiting: false, before: null, locked: true }
 }
 
 /// A proposal the device did not take. It is kept in the fields, with the reason beside what is at
@@ -381,10 +451,14 @@ function configuration(state, message) {
 	// Anything else is the device telling us what it holds now. One watching follows it; an operator
 	// with no edits in hand is moved onto it; one with edits keeps them, and they are compared
 	// against the new configuration.
-	if (state.stage === 'watching' || (state.stage === 'editing' && changes(state.edit, state.inForce, state.inForceKeys) === 0)) {
-		return editing(held)
+	if (state.stage === 'watching') return editing(held)
+	if (state.stage === 'editing' && changes(state.edit, state.inForce, state.inForceKeys) === 0) {
+		// Keys follow position, so the candidate open stays open.
+		const moved = editing(held)
+		return { ...moved, selected: moved.edit.keys.includes(state.selected) ? state.selected : null }
 	}
-	return held
+	// As once the channel is unlocked, the secrets still withheld in the edits are filled in (WEB).
+	return { ...held, edit: fillEdit(state.edit, state.inForceKeys, message.document) }
 }
 
 /// A `state` the device sent: whether the session is busy, how the configuration it holds is faring,

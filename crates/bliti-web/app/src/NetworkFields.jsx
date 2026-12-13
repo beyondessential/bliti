@@ -25,6 +25,7 @@ import {
 } from './capabilities.js'
 import { countryName, countryOptions, suggestedCountries } from './countries.js'
 import { generatePassphrase, same } from './network.js'
+import { PasswordAsk, usePassword } from './password.jsx'
 import { pathOf, within } from './path.js'
 import { ScanResults } from './Scan.jsx'
 import { freshHotspot } from './setup.js'
@@ -62,6 +63,33 @@ export function TextField({ label, path, value, onChange, marks, hint, multiline
 			/>
 			{hint && <p className="muted hint">{hint}</p>}
 			<Marked path={path} marks={marks} />
+		</>
+	)
+}
+
+/// A field that may hold a secret the device withheld, null until the channel is unlocked (NET).
+/// Withheld, it shows as hidden, with a way to show it that asks for the device password in place
+/// (WEB); otherwise it is the field it always is.
+function SecretField(props) {
+	return props.value === null ? <WithheldField label={props.label} /> : <TextField {...props} />
+}
+
+function WithheldField({ label }) {
+	const id = useId()
+	const password = usePassword()
+	const [asking, setAsking] = useState(false)
+	// Shown once the device sends the secret, which it does as it unlocks.
+	const show = () => password.proceed(true, () => setAsking(false))
+	return (
+		<>
+			<label htmlFor={id}>{label}</label>
+			<div className="input-show">
+				<input id={id} type="password" value="" placeholder="Hidden" disabled />
+				<button type="button" className="link" onClick={() => setAsking(true)} disabled={asking}>
+					Show
+				</button>
+			</div>
+			{asking && <PasswordAsk ask={password} label="Show" onGo={show} onCancel={() => setAsking(false)} />}
 		</>
 	)
 }
@@ -363,7 +391,7 @@ function WirelessFields({ candidate, at, change, capabilities, marks, scan }) {
 				marks={marks}
 			/>
 			{security.kind !== 'enterprise' && (
-				<TextField label="Passphrase" path={at('security', 'passphrase')} value={security.passphrase} onChange={setSecurity('passphrase')} marks={marks} />
+				<SecretField label="Passphrase" path={at('security', 'passphrase')} value={security.passphrase} onChange={setSecurity('passphrase')} marks={marks} />
 			)}
 			{security.kind === 'enterprise' && (
 				<>
@@ -379,7 +407,7 @@ function WirelessFields({ candidate, at, change, capabilities, marks, scan }) {
 						marks={marks}
 					/>
 					{eapFields.map((member) => (
-						<TextField key={member} {...CREDENTIALS[member]} path={at('security', member)} value={security[member]} onChange={setSecurity(member)} marks={marks} />
+						<SecretField key={member} {...CREDENTIALS[member]} path={at('security', member)} value={security[member]} onChange={setSecurity(member)} marks={marks} />
 					))}
 				</>
 			)}

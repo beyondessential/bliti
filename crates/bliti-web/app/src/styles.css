@@ -411,6 +411,14 @@ button.link { background: transparent; color: var(--accent); padding: 0; min-hei
 .bar-state .row > * { flex: 0 1 auto; }
 .bar-state.sticky { position: sticky; bottom: 8px; z-index: 1; }
 
+/* The device password, asked where an action needs it: in a confirmation, beneath the control, or
+   beside apply (WEB). */
+.password { margin: 0 0 10px; }
+.password label, .network .password label { display: block; font-size: 0.8rem; color: var(--muted); margin: 0 0 4px; }
+.asking-password { margin: 10px 0 0; }
+.health .asking-password { flex: 1 1 100%; }
+.bar-state .asking-password { margin: 0; flex: 1 1 100%; }
+
 /* Something under way: an apply being checked, a scan, a survey, the session opening. */
 .spinner {
 	display: inline-block;

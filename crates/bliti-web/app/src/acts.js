@@ -5,6 +5,12 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+/// The Tailscale acts a channel must be unlocked for (CPW). Every Tamanu act is.
+const GATED_TAILSCALE = new Set(['sign-in', 'turn-on', 'turn-off', 'log-out'])
+
+/// Whether `act` of a stream of `kind` waits on an unlocked channel (CPW).
+export const gated = (kind, act) => kind === 'tamanu' || (kind === 'tailscale' && GATED_TAILSCALE.has(act))
+
 /// The stream of `kind`, `tailscale` or `tamanu`, opened on `client` again with each new channel.
 ///
 /// `acts` is null until the device has listed them, which a device older than this build never does.
@@ -13,8 +19,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 /// same act until the device answers it however it does, or the stream ends: a network check under
 /// way, or a sign-in waiting for its link. `reason` is `{ act, text }`, the device's words for the last refusal or
 /// failure, until the next ask. `result` is the latest `{ act, result, at }` the device sent, and
-/// `link` the latest login link, until the stream ends or a sign-in fails. `onResult` is told of
-/// each result as it arrives.
+/// `link` the latest login link, until the stream ends or a sign-in fails. `locked` is the act the
+/// device answered `locked`, until the next ask or `dismiss`, and asks for the device password where
+/// it was asked for (WEB). `onResult` is told of each result as it arrives.
 export function useActs(client, kind, channel, { onActivity, onEvent, onResult }) {
 	const [acts, setActs] = useState(null)
 	const [asking, setAsking] = useState(null)
@@ -23,6 +30,7 @@ export function useActs(client, kind, channel, { onActivity, onEvent, onResult }
 	const [result, setResult] = useState(null)
 	const [link, setLink] = useState(null)
 	const [open, setOpen] = useState(false)
+	const [locked, setLocked] = useState(null)
 	const stream = useRef(null)
 	// The act the device's next result or failure answers, as `awaiting` holds it, for the callbacks.
 	const asked = useRef(null)
@@ -53,6 +61,9 @@ export function useActs(client, kind, channel, { onActivity, onEvent, onResult }
 					case 'cannot-act':
 						setReason({ act: answered() ?? message.act, text: message.reason })
 						break
+					case 'locked':
+						setLocked(answered())
+						break
 					case `${kind}-failed`: {
 						const act = answered()
 						setReason({ act, text: message.reason })
@@ -79,6 +90,7 @@ export function useActs(client, kind, channel, { onActivity, onEvent, onResult }
 				setAsking(null)
 				setAwaiting(null)
 				setLink(null)
+				setLocked(null)
 			},
 			onActivity,
 		})
@@ -97,6 +109,7 @@ export function useActs(client, kind, channel, { onActivity, onEvent, onResult }
 
 	const ask = useCallback((act, members) => {
 		setReason(null)
+		setLocked(null)
 		setResult((held) => (held?.act === act ? null : held))
 		if (act === 'sign-in') setLink(null)
 		try {
@@ -110,5 +123,7 @@ export function useActs(client, kind, channel, { onActivity, onEvent, onResult }
 		}
 	}, [])
 
-	return { acts, asking, awaiting, reason, result, link, open, ask }
+	const dismiss = useCallback(() => setLocked(null), [])
+
+	return { kind, acts, asking, awaiting, reason, result, link, open, locked, ask, dismiss }
 }

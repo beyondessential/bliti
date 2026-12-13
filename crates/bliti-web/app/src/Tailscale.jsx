@@ -3,7 +3,8 @@
 
 import { useState } from 'react'
 
-import { useActs } from './acts.js'
+import { gated, useActs } from './acts.js'
+import { ConfirmPassword, GoButton, PasswordAsk, useGate, usePassword } from './password.jsx'
 import { share, useMomentary } from './share.js'
 import { netcheckFigures, netcheckShare, pingSays, TAILSCALE_ACTS, verdict } from './services.js'
 import { Row } from './Status.jsx'
@@ -76,14 +77,27 @@ function Fact({ label, text }) {
 
 /// The acts listed, each confirmed beneath its row where it takes the device out of reach (TSCR).
 function Acts({ offered, stream, reason, onSignIn }) {
+	const gate = useGate()
+	const password = usePassword()
 	const [confirming, setConfirming] = useState(null)
-	const ask = (act) => {
+	// The act whose confirmation, or whose ask for the device password, shows: one pressed, or one the
+	// device answered `locked` (WEB).
+	const shown = confirming ?? (offered.some((each) => each.act === stream.locked) ? stream.locked : null)
+	const needed = (act) => gated('tailscale', act) && (gate.asks || stream.locked === act)
+
+	const cancel = () => {
+		password.reset()
 		setConfirming(null)
-		stream.ask(act)
+		stream.dismiss()
 	}
+	const ask = (act) =>
+		password.proceed(needed(act), () => {
+			setConfirming(null)
+			stream.ask(act)
+		})
 	const press = (each) => {
 		if (each.act === 'sign-in') onSignIn()
-		else if (each.question) setConfirming(each.act)
+		else if (each.question || needed(each.act)) setConfirming(each.act)
 		else ask(each.act)
 	}
 	return (
@@ -91,27 +105,32 @@ function Acts({ offered, stream, reason, onSignIn }) {
 			<h2>Acts</h2>
 			<ul className="acts">
 				{offered.map((each) => (
-					<li key={each.act} className={each.act === confirming ? 'asking' : undefined}>
+					<li key={each.act} className={each.act === shown ? 'asking' : undefined}>
 						<div>
 							<span className="name">{each.name}</span>
 							<span className="muted">{each.hint}</span>
 						</div>
-						{each.act === confirming ? (
+						{each.act === shown && !each.question && (
+							<PasswordAsk ask={password} label={each.button} onGo={() => ask(each.act)} onCancel={cancel} />
+						)}
+						{each.act === shown && each.question && (
 							<div className="bar-state" role="alertdialog" aria-label={each.question}>
 								<p>
 									<strong>{each.question}</strong>
 								</p>
 								<p>{each.warning}</p>
+								<ConfirmPassword ask={password} needed={needed(each.act)} onEnter={() => ask(each.act)} />
 								<div className="row">
-									<button className={each.danger ? 'danger-fill' : undefined} onClick={() => ask(each.act)}>
+									<GoButton ask={password} className={each.danger ? 'danger-fill' : undefined} onClick={() => ask(each.act)}>
 										{each.button}
-									</button>
-									<button className="secondary" onClick={() => setConfirming(null)}>
+									</GoButton>
+									<button className="secondary" onClick={cancel}>
 										Cancel
 									</button>
 								</div>
 							</div>
-						) : (
+						)}
+						{each.act !== shown && (
 							<button className={`secondary${each.danger ? ' danger' : ''}`} onClick={() => press(each)} disabled={stream.asking !== null}>
 								{each.button}
 							</button>

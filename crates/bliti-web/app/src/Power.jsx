@@ -1,10 +1,12 @@
 // The power and battery screen of CSCR: the acts of CTL the device offers, its batteries as the
 // facts and readings of NFO give them, and its battery curve (CRV), each act, import and reset
-// confirmed before it is asked for.
+// confirmed before it is asked for, with the device password asked within the confirmation where the
+// channel must be unlocked for it (WEB).
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { face } from './Face.jsx'
+import { ConfirmPassword, GoButton, useGate, usePassword } from './password.jsx'
 import {
 	BUILT_IN,
 	batteryName,
@@ -53,6 +55,10 @@ export default function Power({ client, entries, onActivity, onEvent, onAccepted
 	const [confirming, setConfirming] = useState(null)
 	const [asking, setAsking] = useState(null)
 	const [refused, setRefused] = useState(null)
+	// The act the device answered `locked`, whose confirmation opens again asking for the password.
+	const [locked, setLocked] = useState(null)
+	const gate = useGate()
+	const password = usePassword()
 	const stream = useRef(null)
 	const asked = useRef(null)
 
@@ -75,6 +81,12 @@ export default function Power({ client, entries, onActivity, onEvent, onAccepted
 						asked.current = null
 						setAsking(null)
 						setRefused(message.reason)
+					} else if (message.type === 'locked') {
+						const act = asked.current
+						asked.current = null
+						setAsking(null)
+						setLocked(act)
+						setConfirming(act)
 					}
 				},
 				onClosed: () => {
@@ -96,8 +108,11 @@ export default function Power({ client, entries, onActivity, onEvent, onAccepted
 		}
 	}, [client, onActivity, onEvent, onAccepted])
 
-	function ask(act) {
+	const needed = (act) => gate.asks || locked === act
+
+	function send(act) {
 		setConfirming(null)
+		setLocked(null)
 		setRefused(null)
 		try {
 			stream.current?.act(act)
@@ -107,11 +122,18 @@ export default function Power({ client, entries, onActivity, onEvent, onAccepted
 			setRefused(error.message ?? String(error))
 		}
 	}
+	const ask = (act) => password.proceed(needed(act), () => send(act))
+	const cancel = () => {
+		password.reset()
+		setConfirming(null)
+		setLocked(null)
+	}
 
 	const offered = acts ?? []
 
 	return (
 		<>
+			{gate.open && <p className="notice">Control is not password-protected.</p>}
 			{offered.length > 0 && (
 				<section>
 					<h2>Power</h2>
@@ -128,11 +150,12 @@ export default function Power({ client, entries, onActivity, onEvent, onAccepted
 											<strong>{each.question}</strong>
 										</p>
 										{each.warning && <p>{each.warning}</p>}
+										<ConfirmPassword ask={password} needed={needed(each.act)} onEnter={() => ask(each.act)} />
 										<div className="row fill">
-											<button className={each.danger ? 'danger-fill' : undefined} onClick={() => ask(each.act)}>
+											<GoButton ask={password} className={each.danger ? 'danger-fill' : undefined} onClick={() => ask(each.act)}>
 												{each.button}
-											</button>
-											<button className="secondary" onClick={() => setConfirming(null)}>
+											</GoButton>
+											<button className="secondary" onClick={cancel}>
 												Cancel
 											</button>
 										</div>
@@ -140,7 +163,10 @@ export default function Power({ client, entries, onActivity, onEvent, onAccepted
 								) : (
 									<button
 										className={`secondary${each.danger ? ' danger' : ''}`}
-										onClick={() => setConfirming(each.act)}
+										onClick={() => {
+											password.reset()
+											setConfirming(each.act)
+										}}
 										disabled={asking !== null}
 									>
 										{each.button}
@@ -224,7 +250,13 @@ function useCurve({ client, onActivity, onEvent }) {
 	const [confirming, setConfirming] = useState(null)
 	const [asking, setAsking] = useState(false)
 	const [refused, setRefused] = useState(null)
+	// Whether the device answered the last import or reset `locked`, which opens it again asking for the
+	// password.
+	const [locked, setLocked] = useState(false)
+	const gate = useGate()
+	const password = usePassword()
 	const stream = useRef(null)
+	const asked = useRef(null)
 
 	useEffect(() => {
 		let live = true
@@ -243,6 +275,10 @@ function useCurve({ client, onActivity, onEvent }) {
 					} else if (message.type === 'cannot-configure' || message.type === 'cannot-act') {
 						setAsking(false)
 						setRefused(message.reason)
+					} else if (message.type === 'locked') {
+						setAsking(false)
+						setLocked(true)
+						setConfirming(asked.current)
 					}
 				},
 				onClosed: () => {
@@ -268,24 +304,38 @@ function useCurve({ client, onActivity, onEvent }) {
 		setConfirming(null)
 		setAsking(false)
 		setRefused(null)
-	}, [])
+		setLocked(false)
+		password.reset()
+	}, [password.reset])
 
 	function confirm(what) {
 		setRefused(null)
+		setLocked(false)
+		password.reset()
 		setConfirming(what)
 	}
 
-	function ask() {
-		const what = confirming
+	const needed = gate.asks || locked
+
+	function send(what) {
 		setConfirming(null)
+		setLocked(false)
 		setRefused(null)
 		try {
+			asked.current = what
 			if (what.reset) stream.current?.reset()
 			else stream.current?.load(what.document)
 			setAsking(true)
 		} catch (error) {
 			setRefused(error.message ?? String(error))
 		}
+	}
+	const what = confirming
+	const ask = () => password.proceed(needed, () => send(what))
+	const cancel = () => {
+		password.reset()
+		setLocked(false)
+		setConfirming(null)
 	}
 
 	async function pick(file) {
@@ -296,7 +346,7 @@ function useCurve({ client, onActivity, onEvent }) {
 		}
 	}
 
-	return { curves, confirming, asking, refused, confirm, ask, cancel: () => setConfirming(null), pick, drop }
+	return { curves, confirming, asking, refused, needed, password, confirm, ask, cancel, pick, drop }
 }
 
 /// The curve beneath the built-in battery: what the device gives for a full charge and a full
@@ -320,7 +370,7 @@ function Curve({ curve }) {
 	return (
 		<div className="curve">
 			{confirming ? (
-				<Confirmation what={confirming} onConfirm={curve.ask} onCancel={curve.cancel} />
+				<Confirmation what={confirming} password={curve.password} needed={curve.needed} onConfirm={curve.ask} onCancel={curve.cancel} />
 			) : (
 				<>
 					{figures.length > 0 && (
@@ -418,7 +468,7 @@ function Fact({ entry }) {
 }
 
 /// Asking the operator to confirm an import or a reset, in place of the rows (CSCR).
-function Confirmation({ what, onConfirm, onCancel }) {
+function Confirmation({ what, password, needed, onConfirm, onCancel }) {
 	const question = what.reset ? 'Reset the charge curve?' : `Import ${what.name}?`
 	return (
 		<div className="bar-state" role="alertdialog" aria-label={question}>
@@ -426,10 +476,11 @@ function Confirmation({ what, onConfirm, onCancel }) {
 				<strong>{question}</strong>
 			</p>
 			<p>{what.reset ? 'What the device has learnt is discarded.' : 'It replaces what the device has learnt.'}</p>
+			<ConfirmPassword ask={password} needed={needed} onEnter={onConfirm} />
 			<div className="row">
-				<button className={what.reset ? 'danger-fill' : undefined} onClick={onConfirm}>
+				<GoButton ask={password} className={what.reset ? 'danger-fill' : undefined} onClick={onConfirm}>
 					{what.reset ? 'Reset' : 'Import'}
-				</button>
+				</GoButton>
 				<button className="secondary" onClick={onCancel}>
 					Cancel
 				</button>

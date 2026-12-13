@@ -5,8 +5,12 @@
 // streams and the reading of messages are not exercised by it. What it says is canned: the same
 // facts and readings each time, every act accepted, and nothing it reports changes because of one,
 // except that it goes away on the acts that take a device away.
+//
+// Its control is protected (CPW): any password unlocks a channel, and until one does it answers what
+// waits on an unlocked channel with `locked` and withholds its network secrets.
 
 import { CLIENT_NAME, CLIENT_VERSION } from '../link.js'
+import { withholding } from '../network.js'
 import { tailscaleActSaid } from '../services.js'
 import { FAKE_SUFFIX } from './name.js'
 import {
@@ -35,6 +39,9 @@ export const isFakeCode = (text) => text?.trim().toUpperCase() === FAKE_CODE
 const GOES = (__TEST_SEAM__ && window.__blitiTimings?.goes) || 300
 
 const message = (body) => ({ kind: 'message', message: body })
+
+const LOCKED = { type: 'locked' }
+const GATED_TAILSCALE = new Set(['sign-in', 'turn-on', 'turn-off', 'log-out'])
 
 export function createFakeClient() {
 	// The channel as opened: the handlers it reports to, and the streams open on it. Null while there
@@ -70,7 +77,7 @@ export function createFakeClient() {
 		release()
 		say(handlers, 'note', 'notifications on, opening the session')
 		say(handlers, 'out', `hello  name ${CLIENT_NAME}, version ${CLIENT_VERSION}`)
-		channel = { handlers, streams: new Set() }
+		channel = { handlers, streams: new Set(), sessions: new Set(), unlocked: false }
 		const mine = channel
 		const live = { open: true }
 		feed = live
@@ -177,23 +184,29 @@ export function createFakeClient() {
 
 		async configure(handlers) {
 			held = DOCUMENT
+			const mine = channel
+			const shown = () => (mine?.unlocked ? held : withholding(held))
 			const session = stream(handlers, {
 				first: 'configure',
 				ended: 'configuration session',
 				answer: (sent, emit) => {
-					if (!sent) emit({ type: 'configuration', document: held, capabilities: CAPABILITIES }, state(held))
+					if (!sent) emit({ type: 'configuration', document: shown(), capabilities: CAPABILITIES }, state(held))
 					else if (sent.type === 'configuration') {
+						if (!mine.unlocked) return emit(LOCKED)
 						held = sent.document
 						emit({ type: 'configuration', document: held }, state(held))
 					} else if (sent.type === 'scan') emit({ type: 'networks', 'access-points': NETWORKS })
 					else if (sent.type === 'survey') emit({ type: 'spectrum', spectrum: { channels: [] } })
 				},
 			})
+			const resend = () => session.emit({ type: 'configuration', document: held })
+			mine?.sessions.add(resend)
 			return {
 				propose: (document) => session.send('configuration  document', { type: 'configuration', document: JSON.parse(JSON.stringify(document)) }),
 				scan: (iface) => session.send(iface ? `scan  interface ${iface}` : 'scan', { type: 'scan' }),
 				survey: (iface) => session.send(iface ? `survey  interface ${iface}` : 'survey', { type: 'survey' }),
 				close: () => {
+					mine?.sessions.delete(resend)
 					session.close('end of the configuration session')
 					held = DOCUMENT
 				},
@@ -206,6 +219,7 @@ export function createFakeClient() {
 				ended: 'power stream',
 				answer: (sent, emit) => {
 					if (!sent) emit({ type: 'acts', acts: POWER_ACTS })
+					else if (!channel?.unlocked) emit(LOCKED)
 					else {
 						emit({ type: 'accepted' })
 						goAway(sent.act)
@@ -222,7 +236,7 @@ export function createFakeClient() {
 			const curve = stream(handlers, {
 				first: 'curve',
 				ended: 'curve stream',
-				answer: (sent, emit) => emit(sent ? { type: 'accepted' } : CURVES),
+				answer: (sent, emit) => emit(!sent ? CURVES : channel?.unlocked ? { type: 'accepted' } : LOCKED),
 			})
 			return {
 				load: () => curve.send('load  document', { type: 'load' }),
@@ -237,6 +251,7 @@ export function createFakeClient() {
 				ended: 'Tailscale stream',
 				answer: (sent, emit) => {
 					if (!sent) return emit({ type: 'tailscale-acts', acts: TAILSCALE_ACTS })
+					if (GATED_TAILSCALE.has(sent.act) && !channel?.unlocked) return emit(LOCKED)
 					const result = sent.act === 'netcheck' ? NETCHECK : sent.act === 'ping' ? { peer: sent.peer ?? 'fake-peer', reachable: true, path: 'direct', latency: 0.012 } : null
 					emit({ type: 'tailscale-accepted' }, ...(result ? [{ type: 'tailscale-result', result }] : [{ type: 'tailscale-acts', acts: TAILSCALE_ACTS }]))
 				},
@@ -251,12 +266,28 @@ export function createFakeClient() {
 			const tamanu = stream(handlers, {
 				first: 'tamanu',
 				ended: 'Tamanu stream',
-				answer: (sent, emit) => emit(sent ? { type: 'tamanu-accepted' } : { type: 'tamanu-acts', acts: TAMANU_ACTS }, ...(sent ? [{ type: 'tamanu-acts', acts: TAMANU_ACTS }] : [])),
+				answer: (sent, emit) => {
+					if (!sent) return emit({ type: 'tamanu-acts', acts: TAMANU_ACTS })
+					if (!channel?.unlocked) return emit(LOCKED)
+					emit({ type: 'tamanu-accepted' }, { type: 'tamanu-acts', acts: TAMANU_ACTS })
+				},
 			})
 			return {
 				act: (act) => tamanu.send(`tamanu-act  ${act}`, { act }),
 				close: () => tamanu.close('end of the Tamanu stream'),
 			}
+		},
+
+		// Any password unlocks the channel, which sends each open session its configuration again with
+		// the secrets in full (CPW).
+		async unlock(password, { onActivity } = {}) {
+			const mine = channel
+			if (!mine) throw new Error('Not connected to a device.')
+			onActivity?.('out', 'unlock')
+			mine.unlocked = true
+			for (const resend of mine.sessions) resend()
+			onActivity?.('in', 'unlocked')
+			return message({ type: 'unlocked' })
 		},
 
 		disconnect: release,

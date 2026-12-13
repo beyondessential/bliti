@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useState } from 'react'
 
 import { acts } from './capabilities.js'
 import { passphraseFits } from './network.js'
+import { PasswordAsk, usePassword } from './password.jsx'
 import { LeaveConfirm, useLeaveGuard } from './Screen.jsx'
 import { SetupFrame, useDone, useOwnProposal } from './Setup.jsx'
 import {
@@ -36,6 +37,10 @@ export default function JoinWifi({ session, entries, onBack, onDone, onSettings,
 	const [name, setName] = useState('')
 	const [passphrase, setPassphrase] = useState('')
 	const [shown, setShown] = useState(false)
+	// Whether the passphrase wifi holds for this network is withheld until the channel is unlocked, and
+	// whether the device password is being asked for to show it (WEB).
+	const [secret, setSecret] = useState(null)
+	const reveal = usePassword()
 	const [wrong, setWrong] = useState(false)
 	const [problem, setProblem] = useState(null)
 	// Whether the operator has typed a name or password not yet proposed (WIFI).
@@ -56,6 +61,21 @@ export default function JoinWifi({ session, entries, onBack, onDone, onSettings,
 	useLeaveGuard(lost, guard, ask)
 
 	const failure = own.phase === 'failed' ? joinFailure(state.failure, step.index) : null
+
+	// Answered `locked`: back to the password step, asked for the device password beneath Connect.
+	useEffect(() => {
+		if (own.asking && step.at === 'connect') setStep({ ...step, at: 'password' })
+	}, [own.asking, step])
+
+	// The withheld passphrase, once the device sends it as it unlocks.
+	const heldPassphrase = step.ssid && wifiOf(state.inForce).candidate?.ssid === step.ssid ? wifiOf(state.inForce).candidate.security?.passphrase : undefined
+	useEffect(() => {
+		if (secret && typeof heldPassphrase === 'string') {
+			setPassphrase(heldPassphrase)
+			setShown(secret === 'showing')
+			setSecret(null)
+		}
+	}, [secret, heldPassphrase])
 
 	// A refused passphrase is asked for again (WIFI).
 	useEffect(() => {
@@ -84,7 +104,10 @@ export default function JoinWifi({ session, entries, onBack, onDone, onSettings,
 	// The password step for `ssid`, holding the passphrase wifi holds where it names that network.
 	const toPassword = (ssid, kind, named) => {
 		const wifi = wifiOf(state.inForce).candidate
-		setPassphrase(wifi?.ssid === ssid ? (wifi.security?.passphrase ?? '') : '')
+		const held = wifi?.ssid === ssid ? wifi.security?.passphrase : undefined
+		setPassphrase(held ?? '')
+		setSecret(held === null ? 'withheld' : null)
+		reveal.reset()
 		setWrong(false)
 		setProblem(null)
 		setShown(false)
@@ -97,21 +120,33 @@ export default function JoinWifi({ session, entries, onBack, onDone, onSettings,
 	}
 
 	const connect = () => {
-		if (!passphraseFits(passphrase)) {
+		// A withheld passphrase is the device's own, which it sends once the channel is unlocked.
+		const withheld = secret !== null
+		if (!withheld && !passphraseFits(passphrase)) {
 			setProblem(LENGTH)
 			return
 		}
-		const candidate = wifiCandidate(caps, { ssid: step.ssid, kind: step.kind, passphrase, named: step.named })
-		const document = joinWifi(state.inForce, candidate)
-		const found = own.propose(document)
-		if (found) {
-			setProblem(found.reason)
-			return
+		const at = step
+		const build = (held) => {
+			const kept = withheld ? (wifiOf(held).candidate?.security?.passphrase ?? null) : passphrase
+			return joinWifi(held, wifiCandidate(caps, { ssid: at.ssid, kind: at.kind, passphrase: kept, named: at.named }))
 		}
-		setTyped(false)
-		setWrong(false)
-		setProblem(null)
-		setStep({ ...step, at: 'connect', index: wifiOf(document).index })
+		const found = own.propose(build, {
+			then: (document) => {
+				setTyped(false)
+				setWrong(false)
+				setProblem(null)
+				setStep({ ...at, at: 'connect', index: wifiOf(document).index })
+			},
+			onProblem: (problem) => setProblem(problem.reason),
+		})
+		if (found) setProblem(found.reason)
+	}
+
+	// Show asks for the device password where the passphrase is withheld (WEB).
+	const show = () => {
+		if (secret === 'withheld') setSecret('asking')
+		else setShown(!shown)
 	}
 
 	const ways = waysOn(state.inForce)
@@ -226,24 +261,38 @@ export default function JoinWifi({ session, entries, onBack, onDone, onSettings,
 							id={fieldId}
 							type={shown ? 'text' : 'password'}
 							value={passphrase}
+							placeholder={secret ? 'Hidden' : undefined}
 							autoComplete="off"
 							className={fault ? 'field-fault' : undefined}
 							aria-invalid={fault ? true : undefined}
 							onChange={(event) => {
 								setPassphrase(event.target.value)
+								setSecret(null)
 								setTyped(true)
 								setProblem(null)
 							}}
 						/>
-						<button className="link" onClick={() => setShown(!shown)}>
+						<button className="link" onClick={show} disabled={secret === 'asking' || secret === 'showing'}>
 							{shown ? 'Hide' : 'Show'}
 						</button>
 					</div>
+					{(secret === 'asking' || secret === 'showing') && (
+						<PasswordAsk
+							ask={{ ...reveal, checking: reveal.checking || secret === 'showing' }}
+							label="Show"
+							onGo={() => reveal.proceed(true, () => setSecret('showing'))}
+							onCancel={() => setSecret('withheld')}
+						/>
+					)}
 					{problem && <p className="why">{problem}</p>}
 					{!problem && wrong && <p className="why">That password didn't work. Check it and try again.</p>}
-					<button className="block" onClick={connect}>
-						Connect
-					</button>
+					{own.asking ? (
+						own.ask('Connect')
+					) : (
+						<button className="block" onClick={connect}>
+							Connect
+						</button>
+					)}
 					<div className="links">
 						<button className="link" onClick={toNetworks}>
 							Choose another network

@@ -332,6 +332,22 @@ function createRealClient() {
 			}
 		},
 
+		// Unlock the channel with the device password (BLI-CPW), on a stream of its own. Resolves to the
+		// device's answer, `unlocked` or `cannot-act`, described as any stream's messages are. The
+		// password goes to the device and nowhere else: not to the activity log, and not kept here.
+		async unlock(password, { onActivity } = {}) {
+			if (!link.channel) throw new Error('Not connected to a device.')
+			onActivity?.('out', 'unlock')
+			const answer = JSON.parse(await link.channel.unlock(password))
+			onActivity?.(
+				'in',
+				answer.kind === 'message'
+					? answer.message.type + (answer.message.reason ? `  ${answer.message.reason}` : '')
+					: `${answer.kind}  ${answer.detail ?? ''}`,
+			)
+			return answer
+		},
+
 		disconnect() {
 			link.disconnect()
 			feed = null

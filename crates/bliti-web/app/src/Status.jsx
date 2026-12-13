@@ -4,7 +4,8 @@
 
 import { Fragment, useState } from 'react'
 
-import { useActs } from './acts.js'
+import { gated, useActs } from './acts.js'
+import { ConfirmPassword, GoButton, PasswordAsk, useGate, usePassword } from './password.jsx'
 import { ROW_ACTS, tailscaleRowAct, tamanuRowAct, verdict } from './services.js'
 import { IN_PROGRESS, NOT_WELL, WARNING, WELL } from './status.js'
 
@@ -76,20 +77,32 @@ export default function Status({
 
 /// A row offering `act` from its stream: confirmed beneath the row where the act is, held back while
 /// the device has yet to answer, and the device's reason for refusing or failing in the row's detail
-/// (STAT). Connect opens the sign-in screen rather than asking the device for anything.
+/// (STAT). Connect opens the sign-in screen rather than asking the device for anything. Where the act
+/// needs the device password it is asked within the confirmation, or beneath the row for an act that
+/// is not confirmed, and again where the device answered `locked` (WEB).
 function ActRow({ row, stream, act, onSignIn, onDetails }) {
+	const gate = useGate()
+	const password = usePassword()
 	const [confirming, setConfirming] = useState(null)
 	const words = act && ROW_ACTS[act]
+	const locked = act !== null && stream.locked === act
+	const needed = act !== null && gated(stream.kind, act) && (gate.asks || locked)
 	// A row whose state moves on offers its new act, so a confirmation of the old one goes with it.
-	const asked = confirming === act ? words : null
+	const asked = confirming === act || locked ? words : null
 
-	const ask = () => {
+	const cancel = () => {
+		password.reset()
 		setConfirming(null)
-		stream.ask(act)
+		stream.dismiss()
 	}
+	const ask = () =>
+		password.proceed(needed, () => {
+			setConfirming(null)
+			stream.ask(act)
+		})
 	const press = () => {
 		if (act === 'sign-in') onSignIn?.()
-		else if (words.question) setConfirming(act)
+		else if (words.question || needed) setConfirming(act)
 		else ask()
 	}
 
@@ -117,6 +130,8 @@ function ActRow({ row, stream, act, onSignIn, onDetails }) {
 				Checking…
 			</span>
 		)
+	} else if (asked && !asked.question) {
+		action = <PasswordAsk ask={password} label={asked.button} onGo={ask} onCancel={cancel} />
 	} else if (asked) {
 		action = (
 			<div className="bar-state" role="alertdialog" aria-label={asked.question}>
@@ -124,11 +139,12 @@ function ActRow({ row, stream, act, onSignIn, onDetails }) {
 					<strong>{asked.question}</strong>
 				</p>
 				{asked.warning && <p>{asked.warning}</p>}
+				<ConfirmPassword ask={password} needed={needed} onEnter={ask} />
 				<div className="row">
-					<button className={asked.keep ? 'secondary' : undefined} onClick={ask}>
+					<GoButton ask={password} className={asked.keep ? 'secondary' : undefined} onClick={ask}>
 						{asked.confirm}
-					</button>
-					<button className={asked.keep ? undefined : 'secondary'} onClick={() => setConfirming(null)}>
+					</GoButton>
+					<button className={asked.keep ? undefined : 'secondary'} onClick={cancel}>
 						{asked.keep ?? 'Cancel'}
 					</button>
 				</div>

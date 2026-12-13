@@ -21,6 +21,13 @@ async function connected(page, options) {
 
 const advanced = openAdvanced
 
+/// Apply, giving the device password it asks for beside Apply, which any password satisfies (WEB).
+async function apply(page) {
+	await page.getByRole('button', { name: 'Apply' }).click()
+	await page.getByRole('textbox', { name: 'Device password' }).fill('anything')
+	await page.getByRole('button', { name: 'Apply' }).click()
+}
+
 test.describe('reaching it', () => {
 	test('its code reads only in dev mode', async ({ page }) => {
 		await open(page)
@@ -138,7 +145,7 @@ test.describe('connected to it', () => {
 		await expect(page.getByRole('heading', { name: 'Connections' })).toBeVisible()
 		await page.locator('.order li').filter({ hasText: 'Fake-Staff' }).locator('.what').click()
 		await page.getByLabel('Name', { exact: true }).fill('Renamed')
-		await page.getByRole('button', { name: 'Apply' }).click()
+		await apply(page)
 		await expect(page.locator('.order li').filter({ hasText: 'Renamed' })).toBeVisible()
 		await page.getByRole('button', { name: 'Back' }).click()
 		await advanced(page)
@@ -226,7 +233,7 @@ test.describe('connected to it', () => {
 		await expect(wired).toContainText('Default route')
 		await wired.locator('.what').click()
 		await page.getByRole('region', { name: 'eth0 automatic' }).getByRole('button', { name: 'Turn off' }).click()
-		await page.getByRole('button', { name: 'Apply' }).click()
+		await apply(page)
 		await expect(page.locator('.order li').filter({ hasText: 'Fake-Staff' })).toContainText('Default route')
 	})
 

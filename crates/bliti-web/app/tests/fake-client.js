@@ -33,6 +33,10 @@
 // reach it, 'chooser' where it can only be picked again, anything else to fail. An attempt with no
 // entry fails. Attempts are counted in window.__blitiReconnects.
 //
+// Unlocking (CPW) answers `unlocked` for window.__blitiPassword and `cannot-act` at the password for
+// anything else, after window.__blitiUnlockDelay milliseconds where set. Each attempt is counted in
+// window.__blitiUnlocks, with whether it was the right password; the password itself is kept nowhere.
+//
 // Setting window.__blitiNothingPicked makes connect fail as a chooser closed with nothing picked does.
 // Setting window.__blitiHoldConnect holds connect once a device is picked, until a test calls
 // window.__blitiReleaseConnect, and a disconnect meanwhile fails it as letting go of a device does.
@@ -56,6 +60,8 @@ window.__blitiTailscaleStreams = []
 window.__blitiTamanuStreams = []
 window.__blitiReturns = []
 window.__blitiReconnects = 0
+window.__blitiPassword = 'right'
+window.__blitiUnlocks = []
 // Short enough that coming back, giving up, reaching a device again and the power-off hold all happen
 // within a test.
 window.__blitiTimings = { retry: 50, giveUp: 1500, away: 600, grace: 1000, hold: 400 }
@@ -249,6 +255,14 @@ window.__blitiClient = {
 		})
 		return { act: (act) => stream.send({ type: 'tamanu-act', act }), close: stream.close }
 	},
+	async unlock(password) {
+		const right = password === window.__blitiPassword
+		window.__blitiUnlocks.push(right)
+		if (window.__blitiUnlockDelay) await new Promise((r) => setTimeout(r, window.__blitiUnlockDelay))
+		return right
+			? { kind: 'message', message: { type: 'unlocked' } }
+			: { kind: 'message', message: { type: 'cannot-act', act: 'unlock', at: "$['password']", reason: 'Wrong password.' } }
+	},
 	disconnect() {
 		this._feed = null
 		this._attempt = (this._attempt ?? 0) + 1
@@ -406,6 +420,21 @@ export async function openPower(page) {
 	await openAdvanced(page)
 	await page.getByRole('button', { name: 'Power and battery' }).click()
 }
+
+/// Each attempt to unlock, as whether it carried the right password.
+export async function unlocks(page) {
+	return page.evaluate(() => window.__blitiUnlocks)
+}
+
+/// The `control-protection` fact (NFO): `password`, `open`, or null for broken.
+export const protection = (value) =>
+	message({
+		type: 'fact',
+		at: 1,
+		fact: 'control-protection',
+		kind: 'text',
+		...(value === null ? { traits: { status: { is: 'broken', reason: 'cannot tell' } } } : { value, traits: { status: { is: 'passed' } } }),
+	})
 
 /// Every message the page has sent on power streams, in order.
 export async function powerSent(page) {

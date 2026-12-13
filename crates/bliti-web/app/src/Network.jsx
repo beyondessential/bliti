@@ -1,6 +1,7 @@
 // The network settings screen of NSCR: the ordering, one candidate's fields, the hotspot and
 // the country, edited here and proposed only when the operator applies, with the state of the session
-// pinned in view. The session closes when the screen does.
+// pinned in view, and the device password asked beside apply where it is needed (WEB). The session
+// closes when the screen does.
 
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 
@@ -28,6 +29,7 @@ import {
 	unedited,
 	updateCandidate,
 	validate,
+	withheld,
 	writable,
 } from './network.js'
 import {
@@ -39,6 +41,7 @@ import {
 	fitted,
 	kindName,
 } from './NetworkFields.jsx'
+import { PasswordAsk, useGate, usePassword } from './password.jsx'
 import { pathOf, within } from './path.js'
 import { bandName } from './wireless.js'
 import { loadProtocol } from './protocol.js'
@@ -62,6 +65,12 @@ export default function Network({
 	const [state, dispatch] = useReducer(reduce, undefined, opening)
 	const [attempt, setAttempt] = useState(0)
 	const [leaving, setLeaving] = useState(false)
+	// Whether the device password is being asked beside apply, and what to apply once it is given and
+	// the device has sent its secrets: `edits`, or `unchecked` for a failure applied again (NSCR).
+	const [asking, setAsking] = useState(null)
+	const [pending, setPending] = useState(null)
+	const gate = useGate()
+	const password = usePassword()
 	const session = useRef(null)
 
 	// A channel reconnected under the screen opens a session again, keeping the edits (NSCR).
@@ -139,6 +148,32 @@ export default function Network({
 		const key = uncheckable(state)
 		if (key && unedited(state)) propose(checking(state.edit, key, false))
 	}
+
+	// A document still carrying a secret the device withheld is never proposed, so it waits on the
+	// password too (WEB).
+	const needed = gate.asks || state.locked || withheld(state.edit.document)
+	const shown = asking ?? (state.locked ? 'edits' : null)
+	const apply = (which) => (needed ? setAsking(which) : setPending(which))
+	const unlocked = () =>
+		password.proceed(needed, () => {
+			setAsking(null)
+			dispatch({ type: 'unasked' })
+			setPending(shown)
+		})
+	const cancel = () => {
+		password.reset()
+		setAsking(null)
+		dispatch({ type: 'unasked' })
+	}
+
+	// Applied once the secrets the device withheld are filled in, which it sends as it unlocks.
+	useEffect(() => {
+		if (!pending || withheld(state.edit.document)) return
+		setPending(null)
+		if (!writable(state)) return
+		if (pending === 'unchecked') applyUnchecked()
+		else propose(state.edit)
+	})
 
 	function restart() {
 		dispatch({ type: 'restart' })
@@ -247,7 +282,7 @@ export default function Network({
 					marks={marks}
 					failure={failedKey === state.selected ? failure : null}
 					unchecked={
-						uncheckable(state) === state.selected ? { enabled: unedited(state), apply: applyUnchecked } : null
+						uncheckable(state) === state.selected ? { enabled: unedited(state), apply: () => apply('unchecked') } : null
 					}
 					scan={scan}
 					onRemove={() => change((edit) => removeCandidate(edit, state.selected))}
@@ -294,8 +329,12 @@ export default function Network({
 			<SessionBar
 				state={state}
 				count={changes(state.edit, state.inForce, state.inForceKeys)}
-				onApply={() => propose(state.edit)}
-				onReset={() => dispatch({ type: 'reset' })}
+				onApply={() => apply('edits')}
+				onReset={() => {
+					cancel()
+					dispatch({ type: 'reset' })
+				}}
+				asking={shown && <PasswordAsk ask={password} label="Apply" onGo={unlocked} onCancel={cancel} inline />}
 			/>
 		</div>
 	)
@@ -303,7 +342,7 @@ export default function Network({
 
 /// The state of the session, pinned to the bottom of the viewport: which stage the operator is in,
 /// what the device is on, and only the actions the stage allows (NSCR).
-function SessionBar({ state, count, onApply, onReset }) {
+function SessionBar({ state, count, onApply, onReset, asking }) {
 	const { stage } = state
 	let tone = ''
 	let said
@@ -361,7 +400,7 @@ function SessionBar({ state, count, onApply, onReset }) {
 			)
 		}
 		const nothing = stage === 'editing' && count === 0
-		actions = (
+		actions = asking || (
 			<>
 				<button onClick={onApply} disabled={nothing}>
 					Apply

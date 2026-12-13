@@ -1,6 +1,6 @@
 //! The streams a client opens on a channel, and the handles the application drives them through:
 //! subscriptions (MSG), and the exchanges both ends speak on, for configuration (CFG), power (CTL),
-//! curves (CRV), Tailscale (TSC), Tamanu (TMU) and provisioning (PRS).
+//! curves (CRV), Tailscale (TSC), Tamanu (TMU) and provisioning (PRS), and the unlock stream (CPW).
 
 use std::cell::RefCell;
 
@@ -51,6 +51,34 @@ impl Channel {
 			Ok(JsValue::from(SubscriptionHandle {
 				closer: RefCell::new(Some(closer)),
 			}))
+		})
+	}
+
+	/// Unlock the channel with the device password (CPW): open an unlock stream, send `unlock`, and
+	/// resolve with the device's answer described as a stream's messages are, `unlocked` or
+	/// `cannot-act`. The stream is closed once answered, and nothing here keeps the password.
+	pub fn unlock(&self, password: String) -> Promise {
+		let inner = self.inner.clone();
+		future_to_promise(async move {
+			let opener = inner
+				.opener
+				.borrow()
+				.clone()
+				.ok_or_else(|| JsError::new("this channel is not connected"))?;
+			let mut stream = opener
+				.open()
+				.await
+				.map_err(|err| JsError::new(&format!("opening an unlock stream: {err}")))?;
+			let password = Secret::new(password);
+			write_message(&mut stream, &Message::Unlock { password }.to_json())
+				.await
+				.map_err(|err| JsError::new(&format!("unlocking: {err}")))?;
+			let answer = read_message(&mut stream)
+				.await
+				.map_err(|err| JsError::new(&format!("unlocking: {err}")))?
+				.ok_or_else(|| JsError::new("the device closed the unlock stream unanswered"))?;
+			let _ = stream.close().await;
+			Ok(JsValue::from_str(&describe(&answer).0))
 		})
 	}
 
