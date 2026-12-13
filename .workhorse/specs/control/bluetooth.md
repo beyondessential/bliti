@@ -20,6 +20,8 @@ A device MUST keep whether its Bluetooth is on or off across a restart of its bl
 
 A device whose Bluetooth has not been turned off since it was last provisioned, as [RUN](../provisioning/run.md) has it, MUST hold it on, and provisioning clears the setting as [PDSK](../provisioning/disk.md#installing-the-itis-software) has it.
 
+A device that cannot read whether its Bluetooth is on or off MUST hold it off.
+
 While its Bluetooth is on, a device advertises as [ADV](../discovery.md) specifies.
 
 While its Bluetooth is off, a device MUST NOT advertise and MUST NOT accept a connection, except during a window.
@@ -29,6 +31,7 @@ A device whose Bluetooth is off MUST go on running everything else it runs, its 
 > [!NOTE]
 > Bluetooth off is for a device managed by other means, such as its network and Tailscale, whose administrator does not want it on the air.
 > A device that forgot it on a reboot would put itself back on the air after any power cut, without anyone choosing to.
+> Holding it off where the setting cannot be read costs a press of the USER button; holding it on would put a device back on the air that somebody took off it.
 
 ## The window
 

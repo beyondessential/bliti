@@ -159,9 +159,12 @@ impl Bluetooth {
 	/// The device's Bluetooth as it was kept, with a window that has run out while bliti was not
 	/// running let go.
 	pub fn load(store: Store, controller: Controller, clock: Clock) -> Self {
+		// spec: BTC a setting that cannot be read holds Bluetooth off. Only a device that has never
+		// been turned off, whose setting is absent, holds it on: an unreadable or unparseable file
+		// would otherwise put a device back on the air that somebody took off it.
 		let on = store.on().unwrap_or_else(|err| {
-			tracing::error!(%err, "cannot read whether Bluetooth is off; holding it on");
-			true
+			tracing::error!(%err, "cannot read whether Bluetooth is off; holding it off");
+			false
 		});
 		let kept = store.window().unwrap_or_else(|err| {
 			tracing::warn!(%err, "cannot read the window; holding none open");

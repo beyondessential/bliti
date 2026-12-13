@@ -74,6 +74,39 @@ fn off(window: Option<u64>) -> State {
 	State { on: false, window }
 }
 
+/// A setting that cannot be read holds Bluetooth off, so a device taken off the air is not put
+/// back on it by an unreadable file (BTC, "On and off").
+#[tokio::test]
+async fn a_setting_that_cannot_be_read_holds_bluetooth_off() {
+	let directory = tempfile::tempdir().unwrap();
+	// A directory where the file should be cannot be read as one.
+	std::fs::create_dir_all(directory.path().join("bluetooth.json")).unwrap();
+	let (clock, _) = clock(0);
+	let bluetooth = Bluetooth::load(
+		Store::new(
+			directory.path().join("bluetooth.json"),
+			directory.path().join("window.json"),
+		),
+		controller(),
+		clock.clone(),
+	);
+	assert_eq!(bluetooth.state(), off(None));
+	assert!(!bluetooth.state().on_air());
+
+	// So is one that no longer parses.
+	let directory = tempfile::tempdir().unwrap();
+	std::fs::write(directory.path().join("bluetooth.json"), b"{\"on\": tr").unwrap();
+	let bluetooth = Bluetooth::load(
+		Store::new(
+			directory.path().join("bluetooth.json"),
+			directory.path().join("window.json"),
+		),
+		controller(),
+		clock.clone(),
+	);
+	assert_eq!(bluetooth.state(), off(None));
+}
+
 /// A device whose Bluetooth has never been turned off holds it on (BTC, "On and off").
 #[tokio::test]
 async fn bluetooth_is_on_until_turned_off() {
