@@ -190,6 +190,8 @@ function Bluetooth({ client, onActivity, onEvent, onAccepted }) {
 		onActivity,
 		onEvent,
 		onAccepted: (act) => act === 'turn-off' && onAccepted?.('bluetooth-off'),
+		// A Bluetooth act is answered by its acceptance and nothing more (BTC).
+		acceptedIsFinal: true,
 	})
 	const [confirming, setConfirming] = useState(null)
 	const offered = BLUETOOTH_ACTS.filter((each) => stream.acts?.includes(each.act))

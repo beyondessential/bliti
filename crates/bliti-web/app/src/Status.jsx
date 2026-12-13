@@ -32,7 +32,8 @@ export default function Status({
 }) {
 	const tailscale = useActs(client, 'tailscale', channel, { onActivity, onEvent, onResult })
 	const tamanu = useActs(client, 'tamanu', channel, { onActivity, onEvent })
-	const bluetooth = useActs(client, 'bluetooth', channel, { onActivity, onEvent })
+	// A Bluetooth act is answered by its acceptance and nothing more (BTC).
+	const bluetooth = useActs(client, 'bluetooth', channel, { onActivity, onEvent, acceptedIsFinal: true })
 	const reported = rows.tailscale && !rows.tailscale.checking
 
 	return (

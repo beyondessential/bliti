@@ -16,8 +16,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 /// way, or a sign-in waiting for its link. `reason` is `{ act, text }`, the device's words for the last refusal or
 /// failure, until the next ask. `result` is the latest `{ act, result, at }` the device sent, and
 /// `link` the latest login link, until the stream ends or a sign-in fails. `onResult` is told of
-/// each result as it arrives, and `onAccepted` of each act the device accepts.
-export function useActs(client, kind, channel, { onActivity, onEvent, onResult, onAccepted }) {
+/// each result as it arrives, and `onAccepted` of each act the device accepts. Pass
+/// `acceptedIsFinal` for a stream whose acceptance is the whole answer, as a Bluetooth act's is
+/// (BTC), so the ask is cleared by it; leave it off where a result follows, as it does on the
+/// Tailscale and Tamanu streams (TSC, TMU).
+export function useActs(client, kind, channel, { onActivity, onEvent, onResult, onAccepted, acceptedIsFinal }) {
 	const [acts, setActs] = useState(null)
 	const [asking, setAsking] = useState(null)
 	const [awaiting, setAwaiting] = useState(null)
@@ -32,6 +35,8 @@ export function useActs(client, kind, channel, { onActivity, onEvent, onResult, 
 	onResult_.current = onResult
 	const onAccepted_ = useRef(onAccepted)
 	onAccepted_.current = onAccepted
+	const acceptedIsFinal_ = useRef(acceptedIsFinal)
+	acceptedIsFinal_.current = acceptedIsFinal
 
 	useEffect(() => {
 		let live = true
@@ -69,9 +74,14 @@ export function useActs(client, kind, channel, { onActivity, onEvent, onResult, 
 						onResult_.current?.(held)
 						break
 					}
-					case `${kind}-accepted`:
-						onAccepted_.current?.(asked.current)
+					case `${kind}-accepted`: {
+						// Where nothing follows an acceptance, it is what answers the ask: leaving the ask
+						// standing would hold every act back until some unrelated message cleared it.
+						// Cleared before the callback, which an optional call would skip the whole of.
+						const act = acceptedIsFinal_.current ? answered() : asked.current
+						onAccepted_.current?.(act)
 						break
+					}
 					case 'tailscale-login-link':
 						setLink(message.url)
 						break

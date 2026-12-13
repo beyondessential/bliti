@@ -106,6 +106,16 @@ test.describe('the Bluetooth section', () => {
 		expect(await actsSent(page)).toEqual([{ type: 'bluetooth-act', act: 'turn-on' }])
 	})
 
+	test('offers the acts again once a turn-on is accepted, which nothing follows', async ({ page }) => {
+		await openBluetooth(page, ['turn-off', 'turn-on'], bluetooth('off'))
+		await section(page).getByRole('button', { name: 'Turn on' }).click()
+		await expect(section(page).getByRole('button', { name: 'Turn on' })).toBeDisabled()
+		// The whole of the device's answer to a Bluetooth act, with no result to follow it.
+		await sayOnBluetooth(page, { type: 'bluetooth-accepted' })
+		await expect(section(page).getByRole('button', { name: 'Turn on' })).toBeEnabled()
+		await expect(section(page).getByRole('button', { name: 'Turn off' })).toBeEnabled()
+	})
+
 	test('renders the reason of a cannot-act as the device wrote it', async ({ page }) => {
 		await openBluetooth(page, ['turn-off', 'turn-on'], bluetooth('off'))
 		await section(page).getByRole('button', { name: 'Turn on' }).click()
@@ -142,6 +152,15 @@ test.describe('the Status screen while Bluetooth is off', () => {
 		await openChannel(page, bluetooth('off', 200_000), windowLeft(80_000), stamp(200_000))
 		await expect(notice(page).getByRole('status')).toHaveText('Bluetooth is off. The Iti goes off the air when the window ends.')
 		await expect(notice(page)).toContainText(/Time left: (8:00|7:5\d)/)
+	})
+
+	test('offers turning Bluetooth on again once an accepted turn-on is not followed', async ({ page }) => {
+		await openChannel(page, bluetooth('off'), windowLeft(1))
+		await sayOnBluetooth(page, { type: 'bluetooth-acts', acts: ['turn-off', 'turn-on'] })
+		await notice(page).getByRole('button', { name: 'Turn Bluetooth on' }).click()
+		await expect(notice(page).getByRole('button', { name: 'Turn Bluetooth on' })).toBeDisabled()
+		await sayOnBluetooth(page, { type: 'bluetooth-accepted' })
+		await expect(notice(page).getByRole('button', { name: 'Turn Bluetooth on' })).toBeEnabled()
 	})
 
 	test('renders the reason of a refused turn-on as the device wrote it', async ({ page }) => {
