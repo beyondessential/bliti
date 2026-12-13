@@ -39,10 +39,10 @@ The package MUST install:
 | bliti's daemon and command | `/usr/bin/bliti` |
 | bliti's service, `bliti.service` | `/usr/lib/systemd/system/bliti.service` |
 | the hotspot's unit, `bliti-hostapd@.service` | `/usr/lib/systemd/system/bliti-hostapd@.service` |
-| bluetoothd's configuration, making it peripheral-only as [CHN](channel.md) requires | `/usr/share/bliti/bluetoothd.conf` |
+| bluetoothd's configuration, making it peripheral-only as [CHN](channel.md#the-device-is-a-peripheral-only) requires | `/usr/share/bliti/bluetoothd.conf` |
 | the drop-in pointing `bluetooth.service` at that configuration | `/usr/lib/systemd/system/bluetooth.service.d/10-bliti.conf` |
 | the drop-in keeping iwd off the hotspot's interface | `/usr/lib/systemd/system/iwd.service.d/10-bliti.conf` |
-| the drop-in making journald write the journal to disk often enough to keep a device's last minutes before a power cut, as [DEV](device.md) reports them | `/usr/lib/systemd/journald.conf.d/10-bliti.conf` |
+| the drop-in making journald write the journal to disk often enough to keep a device's last minutes before a power cut, as [DEV](device.md#reporting) reports them | `/usr/lib/systemd/journald.conf.d/10-bliti.conf` |
 
 The package MUST NOT declare any conffile.
 
@@ -73,7 +73,7 @@ The package MUST depend on the shared libraries the daemon links, at least at th
 The package MUST recommend `tailscale` and `bestool`, and MUST NOT depend on either.
 
 > [!NOTE]
-> `tailscale` comes from Tailscale's own repository, which a system may not have configured, and a device without either still runs and reports what it lacks, as [NFO](device-info.md) has it.
+> `tailscale` comes from Tailscale's own repository, which a system may not have configured, and a device without either still runs: it reports no [Tailscale](device-info.md#tailscale), and [Tamanu](device-info.md#tamanu) as broken.
 
 ## Installing, upgrading and removing
 
