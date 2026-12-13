@@ -80,3 +80,22 @@ Log-only, not filed:
 
 - The live region is mounted already filled, which several screen reader pairings do not announce. Every `role="status"` in the app is mounted that way, in `App.jsx`, `Network.jsx`, `Setup.jsx`, `SignIn.jsx`, `Tailscale.jsx` and `Status.jsx`, so the notice follows the established pattern and changing only this one would make the app inconsistent for no gain. It also falls at the same line as the landmark nit.
 - The bugs reviewer checked the two `Drop` guards hard and found them sound: `go` clears `held` before spawning so there is no double go and no spurious release, and a drop on a send error, on an early return and on cancellation each carries the act out once.
+
+### Round 2 triage and fixes
+
+Filed 18: two critical, ten suggestions, six nits. Both criticals, and most of the rest, were regressions from round 1.
+
+The two areas that kept producing findings were treated as design problems rather than patched again, which is what the loop's own guard asks for:
+
+- **The USER button.** Round 1's edge-driven replacement introduced four defects at once. Rather than four patches: `watch` no longer gates the read on state, it always consumes presses and lets `press()` do the ignoring, which makes BTC's rule true and reduces the function to four lines; `Polled` is deleted and provisioning uses the same button, since the reason for keeping two (provisioning is short-lived) turned out false; a failed thread spawn is retried; the module is hoisted to `crate::button`.
+- **The going-away handoff.** I reversed my own round 1 instruction. Putting the act in `Drop` made an irreversible act the behaviour of every early return, inverted the convention `Slot` uses beside it, and still did not cover a write that never returns. Now `Drop` releases, an explicit call carries the act out, and the acceptance write is bounded, so a peer that stops reading cannot hold the slot.
+
+Also fixed: the window's bounds no longer rest on an assumption about the unit file; `staysOff_` no longer leaks across devices; the announced notice is a whole sentence read once, with the countdown beside it as silent text.
+
+Needs a card (1): putting the power section on the shared `useActs` hook, which needs CTL's wire types renamed across the protocol.
+
+Spec: the device now ignores a press while going away, which BTC did not cover. The fixer raised it rather than guessing; I added the criterion in 471f33c.
+
+Verified rather than taken on trust: the `watch` loop and the bounded write were read directly, and the notice's rendering was checked for both the announcement and the visible wording.
+
+Checkpoint: `cargo fmt --check` clean; 1181 + 249 + 33 tests passing with only the known root-filesystem failure; clippy clean bar two pre-existing deprecations; Playwright 742 passing.
