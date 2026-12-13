@@ -26,7 +26,9 @@ The daemon the package carries MUST be built with every board ID source of [BID]
 > [!NOTE]
 > Which sources a build can see decides which one wins the precedence, so a build without the TPM derives a different secret on a board that has one.
 
-The package's version MUST be the version the daemon it carries reports as its own, with no build tag.
+The daemon the package carries MUST report its version with no build tag.
+
+The package's version MUST be the daemon's, with the `-` that opens a pre-release written as `~`, so that apt sorts a pre-release before the release it precedes, as `0.2.0~rc.1` before `0.2.0`.
 
 ## What it installs
 
