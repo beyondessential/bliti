@@ -68,7 +68,7 @@ The package MUST depend on:
 | `systemd` | | systemd-networkd |
 | `systemd-resolved` | 258 | per-link resolvers and DNS delegates |
 
-The package MUST depend on the shared libraries the daemon links, at the versions it was built against.
+The package MUST depend on the shared libraries the daemon links, at least at the versions it was built against.
 
 The package MUST recommend `tailscale` and `bestool`, and MUST NOT depend on either.
 
