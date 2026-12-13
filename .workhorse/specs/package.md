@@ -93,8 +93,9 @@ Where the system the package is installed into is not running, as in building an
 
 ## What an installer provides
 
-A system runs bliti as a Tamanu Iti only once whoever installs the package has also:
+A system runs bliti as a Tamanu Iti, and upgrades it, only once whoever installs the package has also:
 
+- added BES Tools as a source of packages, at `https://tools.ops.tamanu.io/apt` in the suite `stable` and the component `main`, trusted by the key BES Tools publishes at `https://tools.ops.tamanu.io/apt/bes-tools.gpg.key`;
 - installed the fleet's options at `/etc/bliti/daemon.env`;
 - put each service of [The network's services](provisioning/disk.md#the-networks-services) in its state;
 - enabled `bliti.service`.
