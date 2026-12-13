@@ -9,10 +9,11 @@ watched= # @WATCHED@
 
 case "$1" in
 remove)
+	# A restart that fails is not the removal failing, which would leave the package undeletable.
 	if [ -d /run/systemd/system ]; then
-		systemctl daemon-reload
+		systemctl daemon-reload || true
 		for unit in $(echo "$watched" | awk 'NF { print $2 }' | sort -u); do
-			deb-systemd-invoke try-restart "$unit"
+			deb-systemd-invoke try-restart "$unit" || true
 		done
 	fi
 	;;

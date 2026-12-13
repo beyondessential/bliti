@@ -15,9 +15,28 @@ if [[ -z $engine ]]; then
 fi
 arch=$(dpkg-deb --field "$deb" Architecture)
 
-exec "$engine" run --rm -i --platform "linux/$arch" \
+failed=0
+pass() { echo "ok      $1"; }
+fail() { echo "FAILED  $1"; failed=1; }
+check() {
+	local what=$1
+	shift
+	if "$@"; then pass "$what"; else fail "$what"; fi
+}
+
+# version.sh maps the daemon's version to the package's over an environment variable and reads
+# nothing the package installs, so these run here, rather than each paying a container start and,
+# where the package is for another architecture, qemu with it.
+# spec: PKG#the-package
+echo "# versions"
+check "a release keeps its version" test "$(VERSION=0.2.0 "$here/version.sh")" = 0.2.0
+check "a pre-release is written with ~" test "$(VERSION=0.2.0-rc.1 "$here/version.sh")" = 0.2.0~rc.1
+check "a pre-release sorts before its release" dpkg --compare-versions 0.2.0~rc.1 lt 0.2.0
+check "a version with a build tag is refused" bash -c '! VERSION=0.2.0+abc "$1" 2>/dev/null' _ "$here/version.sh"
+
+"$engine" run --rm -i --platform "linux/$arch" \
 	-v "$deb:/tmp/bliti.deb:ro" -v "$here/version.sh:/tmp/version.sh:ro" \
-	docker.io/library/ubuntu:26.04 bash -s <<'TEST'
+	docker.io/library/ubuntu:26.04 bash -s <<'TEST' || failed=1
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
@@ -28,6 +47,12 @@ check() {
 	local what=$1
 	shift
 	if "$@"; then pass "$what"; else fail "$what"; fi
+}
+quietly() {
+	if ! "$@" >/tmp/run.log 2>&1; then
+		cat /tmp/run.log
+		return 1
+	fi
 }
 
 # The files the package installs, each with its mode.
@@ -54,12 +79,6 @@ none_installed() {
 		[[ ! -e $path ]] || return 1
 	done
 }
-
-echo "# versions"
-check "a release keeps its version" test "$(VERSION=0.2.0 /tmp/version.sh)" = 0.2.0
-check "a pre-release is written with ~" test "$(VERSION=0.2.0-rc.1 /tmp/version.sh)" = 0.2.0~rc.1
-check "a pre-release sorts before its release" dpkg --compare-versions 0.2.0~rc.1 lt 0.2.0
-check "a version with a build tag is refused" bash -c '! VERSION=0.2.0+abc /tmp/version.sh 2>/dev/null'
 
 echo "# the package"
 field() { dpkg-deb --field /tmp/bliti.deb "$1"; }
@@ -91,6 +110,14 @@ check "the daemon is not enabled" test ! -e /etc/systemd/system/multi-user.targe
 cat >/usr/local/sbin/systemctl <<'EOF'
 #!/bin/sh
 echo "$*" >>/tmp/calls
+# A call naming anything /tmp/systemctl-fails holds fails, as a real one does where the service
+# refuses its configuration or the daemon crash-loops.
+for word in $(cat /tmp/systemctl-fails 2>/dev/null); do
+	case " $* " in
+	*" $word "*) exit 1 ;;
+	esac
+done
+exit 0
 EOF
 chmod 755 /usr/local/sbin/systemctl
 rm -f /usr/sbin/policy-rc.d
@@ -145,5 +172,24 @@ check "a fresh install restarts each service whose file it adds" \
 check "a fresh install enables, disables, masks and starts nothing" untouched
 check "a fresh install leaves the daemon disabled" test ! -e /etc/systemd/system/multi-user.target.wants/bliti.service
 
+echo "# a restart that fails"
+printf '%s\n' daemon-reload bluetooth.service >/tmp/systemctl-fails
+echo "# newer drop-in" >>/usr/lib/systemd/system/bluetooth.service.d/10-bliti.conf
+reset
+check "an upgrade whose restart fails still installs" quietly dpkg -i /tmp/bliti.deb
+check "and it tried the restart that failed" asked "try-restart bluetooth.service"
+check "and it leaves the package configured" test "$(dpkg-query -W -f='${Status}' bliti)" = "install ok installed"
+
+printf '%s\n' daemon-reload bliti.service bluetooth.service iwd.service systemd-journald.service \
+	>/tmp/systemctl-fails
+reset
+check "a removal whose stop and restarts fail still removes" quietly dpkg -r bliti
+check "and it tried the stop that failed" asked "stop bliti.service bliti-hostapd@*.service"
+check "and it takes the package's files" none_installed
+check "a purge after that still purges" quietly dpkg -P bliti
+rm -f /tmp/systemctl-fails
+
 exit "$failed"
 TEST
+
+exit "$failed"

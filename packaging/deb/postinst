@@ -40,12 +40,14 @@ changed() {
 
 case "$1" in
 configure)
+	# A restart that fails, as a service refusing its new configuration does, is not the install
+	# failing: debhelper's own snippets let these go the same way.
 	if running; then
-		systemctl daemon-reload
+		systemctl daemon-reload || true
 		for unit in $(changed); do
-			deb-systemd-invoke try-restart "$unit"
+			deb-systemd-invoke try-restart "$unit" || true
 		done
-		deb-systemd-invoke try-restart bliti.service
+		deb-systemd-invoke try-restart bliti.service || true
 	fi
 	rm -rf "$state"
 	;;

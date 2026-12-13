@@ -22,8 +22,28 @@ root=$stage/bliti
 
 # spec: PKG#what-it-installs
 install -D -m 755 "$binary" "$root/usr/bin/bliti"
+
+# Every field of services/files is checked before it is used: the mode reaches `install -m`, the path
+# is pasted under the staging root, and the path and unit are spliced into a single-quoted assignment
+# in scripts that run as root at install time. A name starting with a letter or digit is neither `.`
+# nor `..`, holds no slash, and holds no quote.
+plain='^[A-Za-z0-9][A-Za-z0-9._@+-]*$'
+bad() {
+	echo "services/files: cannot package the row '$file $path $mode $unit': $1" >&2
+	exit 1
+}
+
 watched=()
 while read -r file path mode unit; do
+	[[ $file =~ $plain ]] || bad "'$file' is not a plain file name"
+	[[ $mode =~ ^[0-7][0-7][0-7]$ ]] || bad "'$mode' is not three octal digits"
+	[[ $unit == - || $unit =~ ^[A-Za-z0-9][A-Za-z0-9._@-]*\.[a-z]+$ ]] ||
+		bad "'$unit' is neither '-' nor a unit name"
+	IFS=/ read -r -a components <<<"$path"
+	for component in "${components[@]}"; do
+		[[ $component =~ $plain ]] ||
+			bad "'$path' is not a relative path of plain components"
+	done
 	install -D -m "$mode" "$repo/services/$file" "$root/$path"
 	[[ $unit == - ]] || watched+=("/$path $unit")
 done < <(grep -v -e '^#' -e '^\s*$' "$repo/services/files")
@@ -62,19 +82,27 @@ Description: QR-anchored BLE device provisioning for the Tamanu Iti
  configuration it runs with.
 EOF
 
-# The files that configure another service, each with that service, for the maintainer scripts to
-# restart it when one changes.
+# The files that configure another service, each with that service, filled into the scripts that
+# carry the sentinel, so that they restart a service when one of its files changes. A script that has
+# lost the sentinel would ship with an empty list and restart nothing, so it fails the build instead.
 lines=$(printf '%s\n' "${watched[@]}")
-for script in preinst postinst prerm postrm; do
+for script in preinst postinst postrm; do
+	filled=
 	while IFS= read -r line; do
 		if [[ $line == 'watched= # @WATCHED@' ]]; then
 			printf "watched='%s'\n" "$lines"
+			filled=yes
 		else
 			printf '%s\n' "$line"
 		fi
 	done <"$here/$script" >"$root/DEBIAN/$script"
+	if [[ -z $filled ]]; then
+		echo "$script has no 'watched= # @WATCHED@' line to fill in" >&2
+		exit 1
+	fi
 	chmod 755 "$root/DEBIAN/$script"
 done
+install -m 755 "$here/prerm" "$root/DEBIAN/prerm"
 (cd "$root" && find usr -type f -print0 | sort -z | xargs -0 md5sum) >"$root/DEBIAN/md5sums"
 
 mkdir -p "$out"
