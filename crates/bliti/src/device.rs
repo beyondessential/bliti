@@ -113,7 +113,12 @@ pub async fn run(
 	);
 	let _window = AbortOnDrop(tokio::spawn(bluetooth.clone().keep_window()).abort_handle());
 	let _button = AbortOnDrop(
-		tokio::spawn(bluetooth.clone().watch(crate::provision::button::user())).abort_handle(),
+		tokio::spawn(
+			bluetooth
+				.clone()
+				.watch(crate::provision::button::watched_user()),
+		)
+		.abort_handle(),
 	);
 
 	let sink = InboundSink::default();

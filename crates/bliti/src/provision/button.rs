@@ -1,17 +1,24 @@
 //! The USER button: one event for each press (PRV, "Going on the air").
 
-use std::{io, time::Duration};
+use std::{io, thread, time::Duration};
 
 use async_trait::async_trait;
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 
 use crate::{facts::case, gpio};
 
 /// The line the USER button is on, by the name the kernel gives it on the pin header.
 const USER_LINE: &str = "GPIO27";
 
-/// How often the line is read.
+/// How often the line is read, where it is polled.
 const POLL: Duration = Duration::from_millis(20);
+
+/// How long the line must hold its new level before the kernel reports an edge, so contact bounce
+/// is not a press and a held button is not many.
+const DEBOUNCE: Duration = Duration::from_millis(60);
+
+/// How long to wait before asking for the line again, where watching it failed.
+const RETRY: Duration = Duration::from_secs(10);
 
 /// How many reads in a row must agree before the line is taken to have changed, so contact bounce
 /// is not a press and a held button is not many.
@@ -51,9 +58,87 @@ impl Line for Named {
 	}
 }
 
-/// The USER button of the board.
+/// The USER button of the board, read at intervals, for provisioning, which is short-lived.
 pub fn user() -> Polled<Named> {
 	Polled::new(Named(USER_LINE))
+}
+
+/// The USER button of the board, watched for edges, for the daemon, which watches it for as long
+/// as it runs. The kernel debounces the line and wakes nothing until it moves.
+pub fn watched_user() -> Watched {
+	Watched::watching(|| gpio::Edges::request(USER_LINE, DEBOUNCE), RETRY)
+}
+
+/// One line reporting each edge, the kernel debouncing it.
+pub trait Edged: Send {
+	/// Whether the line is high after the next edge. Blocking.
+	fn next_edge(&mut self) -> io::Result<bool>;
+}
+
+impl Edged for gpio::Edges {
+	fn next_edge(&mut self) -> io::Result<bool> {
+		self.next()
+	}
+}
+
+/// A button watched on a thread of its own, which wakes only when the line moves.
+pub struct Watched(mpsc::UnboundedReceiver<()>);
+
+impl Watched {
+	/// Watch the button on the line `open` gives, asking for the line again `retry` later wherever
+	/// opening or reading it fails, for as long as anything holds the button.
+	fn watching<E: Edged + 'static>(
+		mut open: impl FnMut() -> io::Result<E> + Send + 'static,
+		retry: Duration,
+	) -> Self {
+		let (presses, pressed) = mpsc::unbounded_channel();
+		let watch = move || {
+			loop {
+				match open() {
+					Ok(mut line) => {
+						loop {
+							match line.next_edge() {
+								// The line is pulled up and goes low while the button is held, and
+								// the kernel has settled the bounce, so each fall is one press.
+								Ok(false) => {
+									if presses.send(()).is_err() {
+										return;
+									}
+								}
+								Ok(true) => {}
+								Err(err) => {
+									tracing::warn!(%err, "cannot read the USER button; asking for the line again");
+									break;
+								}
+							}
+						}
+					}
+					// A line that cannot be watched is retried for as long as the daemon runs, since
+					// a device that cannot be put on the air is unreachable.
+					Err(err) => tracing::warn!(%err, "cannot watch the USER button; retrying"),
+				}
+				thread::sleep(retry);
+			}
+		};
+		if let Err(err) = thread::Builder::new()
+			.name("user-button".to_owned())
+			.spawn(watch)
+		{
+			tracing::error!(%err, "cannot watch the USER button; it will not be read");
+		}
+		Self(pressed)
+	}
+}
+
+#[async_trait]
+impl Button for Watched {
+	async fn pressed(&mut self) {
+		match self.0.recv().await {
+			Some(()) => {}
+			// Nothing watches the line any more, and nothing will press it again.
+			None => std::future::pending().await,
+		}
+	}
 }
 
 /// The case switch, on the line the case watch reads, which reads low while the switch is held down.
@@ -254,6 +339,70 @@ mod tests {
 	};
 
 	use super::*;
+
+	/// The edges it is given, and then nothing ever again.
+	#[derive(Clone)]
+	struct Edges(Arc<Mutex<VecDeque<io::Result<bool>>>>);
+
+	impl Edges {
+		fn new(edges: impl IntoIterator<Item = io::Result<bool>>) -> Self {
+			Self(Arc::new(Mutex::new(edges.into_iter().collect())))
+		}
+	}
+
+	impl Edged for Edges {
+		fn next_edge(&mut self) -> io::Result<bool> {
+			match self.0.lock().unwrap().pop_front() {
+				Some(edge) => edge,
+				// A real line blocks until it moves, and this one never does again.
+				None => loop {
+					thread::park();
+				},
+			}
+		}
+	}
+
+	/// How long the watcher waits before asking for the line again, kept short for the tests.
+	const SOON: Duration = Duration::from_millis(10);
+
+	/// Each fall of the line is one press, and a rise is none.
+	#[tokio::test]
+	async fn each_fall_of_the_line_is_one_press() {
+		let edges = Edges::new([Ok(false), Ok(true), Ok(false)]);
+		let mut button = Watched::watching(move || Ok(edges.clone()), SOON);
+		tokio::time::timeout(Duration::from_secs(1), button.pressed())
+			.await
+			.expect("the first press");
+		tokio::time::timeout(Duration::from_secs(1), button.pressed())
+			.await
+			.expect("the second press, the rise between them being none");
+		assert!(
+			tokio::time::timeout(Duration::from_millis(100), button.pressed())
+				.await
+				.is_err(),
+			"a line that has stopped moving is not a press"
+		);
+	}
+
+	/// A line that cannot be read, and one that cannot be asked for, are asked for again.
+	#[tokio::test]
+	async fn a_line_that_cannot_be_watched_is_asked_for_again() {
+		let edges = Edges::new([Err(io::Error::other("the line went away")), Ok(false)]);
+		let mut opens = 0;
+		let mut button = Watched::watching(
+			move || {
+				opens += 1;
+				if opens == 1 {
+					return Err(io::Error::other("the line is busy"));
+				}
+				Ok(edges.clone())
+			},
+			SOON,
+		);
+		tokio::time::timeout(Duration::from_secs(1), button.pressed())
+			.await
+			.expect("a press once the line could be watched again");
+	}
 
 	/// A line that reads what it is given, and then stays high.
 	struct Script(Arc<Mutex<VecDeque<io::Result<bool>>>>);
