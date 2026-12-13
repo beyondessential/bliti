@@ -41,6 +41,7 @@ On setting the flag, every configuration session open on the channel re-sends `c
 - One shared unlock helper (WEB): asks in place, carries on unless cancelled, never asks again once unlocked. One unlocked flag per connection, dropped on disconnect. The password lives only in the prompt's component state, cleared on answer, cancel or disconnect; the field is `autocomplete="off"`.
 - Within a confirmation where the act has one (power acts, Tamanu restart, Tailscale log-out and the like); otherwise beneath the control, with a go-ahead button and Cancel, reverting the control on cancel (Tailscale turn on/off, curve load and reset, Setup's steps).
 - Network: the field sits beside Apply; on `locked`, back to the stage with the edits.
+- Setup's screens build their proposal from what the device holds, so after unlocking they rebuild it from the re-sent `configuration` before proposing. The cable screen proposes on its own, so it asks under its own heading with a "Use the cable" button.
 - Withheld secrets: hidden with a Show button that unlocks in place, filled from the re-sent `configuration`; Apply never sends a `null` secret.
 - VIEW: no tile for `control-protection`.
 - Open control: a notice on the Power and battery screen.
@@ -66,10 +67,10 @@ On setting the flag, every configuration session open on the channel re-sends `c
 - [x] `control-protection` fact, including `broken`
 - [x] CLI: `bliti configure --unlock` asks for the password at the terminal
 - [x] Device tests: messages round-trip, the gate, the session's unlock stream across streams and channels, `locked` on each gated stream, withheld secrets
-- [ ] Packaging: `services/bliti.pam` installed by the provisioning image, PAM headers and libclang in CI and the device build container, README and services notes
-- [ ] Web: client `unlock` call and per-connection unlocked state, shared ask-in-place helper
-- [ ] Web: power, Tamanu, Tailscale and curve controls ask in place
-- [ ] Web: Apply, Setup and Share ask in place; withheld secrets hidden with Show-to-unlock
-- [ ] Web: no `control-protection` tile; open-control notice on the Power and battery screen
-- [ ] Web: fake device protected and withholding secrets
-- [ ] Playwright tests against the fake client
+- [x] Packaging: `services/bliti.pam` installed by the provisioning image, PAM headers and libclang in CI and the device build container, README and services notes
+- [x] Web: client `unlock` call and per-connection unlocked state, shared ask-in-place helper
+- [x] Web: power, Tamanu, Tailscale and curve controls ask in place
+- [x] Web: Apply, Setup and Share ask in place; withheld secrets hidden with Show-to-unlock
+- [x] Web: no `control-protection` tile; open-control notice on the Power and battery screen
+- [x] Web: fake device protected and withholding secrets
+- [x] Playwright tests against the fake client
