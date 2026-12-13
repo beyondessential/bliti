@@ -1,7 +1,7 @@
 //! Where whether Bluetooth is off, and the window open now, are kept (BTC, "On and off").
 //!
 //! Whether Bluetooth is off is kept on the system disk, so it outlasts a reboot and a loss of power,
-//! and a reprovision, which writes the disk afresh, brings the device back on. The window is kept
+//! and provisioning removes it, so a reprovisioned device comes back on (PDSK). The window is kept
 //! under `/run`, as the milliseconds since boot it was opened at, so it outlasts a restart of bliti
 //! and a reboot clears it.
 
