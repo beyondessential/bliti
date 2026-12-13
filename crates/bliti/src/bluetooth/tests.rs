@@ -493,12 +493,11 @@ async fn a_press_while_bluetooth_is_on_is_dropped_not_deferred() {
 	);
 
 	let session = rig.controller.session();
-	// Dropping the acceptance is the device going away, as serving the stream does.
-	drop(
-		bluetooth
-			.ask("turn-off", &Peer::default())
-			.expect("accepted"),
-	);
+	// Carrying the acceptance out is the device going away, as serving the stream does.
+	bluetooth
+		.ask("turn-off", &Peer::default())
+		.expect("accepted")
+		.carry_out();
 	drop(session);
 	until("turning off goes away and lets the slot go", || {
 		rig.controller.busy().is_none()
@@ -545,11 +544,10 @@ async fn a_low_battery_still_powers_off_a_device_whose_bluetooth_is_off() {
 	);
 
 	let session = controller.session();
-	drop(
-		bluetooth
-			.ask("turn-off", &Peer::default())
-			.expect("accepted"),
-	);
+	bluetooth
+		.ask("turn-off", &Peer::default())
+		.expect("accepted")
+		.carry_out();
 	assert!(matches!(
 		controller.low_battery(|| {}),
 		Err(crate::power::NotBegun::AlreadyGoing(TURNED_OFF))
@@ -619,9 +617,10 @@ impl<S: futures::AsyncWrite + Unpin> futures::AsyncWrite for Broken<S> {
 	}
 }
 
-/// Wait for `settled` to hold, or say what it never did.
+/// Wait for `settled` to hold, or say what it never did. Longer than any timeout the code under
+/// test waits out, so what fires first is never the test's own patience.
 async fn until(what: &str, mut settled: impl FnMut() -> bool) {
-	tokio::time::timeout(Duration::from_secs(2), async {
+	tokio::time::timeout(Duration::from_secs(30), async {
 		while !settled() {
 			tokio::time::sleep(Duration::from_millis(10)).await;
 		}
@@ -678,4 +677,139 @@ async fn a_turn_off_whose_answer_is_not_delivered_lets_the_slot_go() {
 		rig.controller.busy().is_none()
 	})
 	.await;
+}
+
+/// A stream whose writes never complete once the peer stops reading, as a bounded queue and a
+/// flow-controlled link do.
+struct Stalled<S> {
+	inner: S,
+	stalled: Arc<AtomicBool>,
+}
+
+impl<S: futures::AsyncRead + Unpin> futures::AsyncRead for Stalled<S> {
+	fn poll_read(
+		mut self: std::pin::Pin<&mut Self>,
+		cx: &mut std::task::Context<'_>,
+		buf: &mut [u8],
+	) -> std::task::Poll<std::io::Result<usize>> {
+		std::pin::Pin::new(&mut self.inner).poll_read(cx, buf)
+	}
+}
+
+impl<S: futures::AsyncWrite + Unpin> futures::AsyncWrite for Stalled<S> {
+	fn poll_write(
+		mut self: std::pin::Pin<&mut Self>,
+		cx: &mut std::task::Context<'_>,
+		buf: &[u8],
+	) -> std::task::Poll<std::io::Result<usize>> {
+		if self.stalled.load(Ordering::SeqCst) {
+			return std::task::Poll::Pending;
+		}
+		std::pin::Pin::new(&mut self.inner).poll_write(cx, buf)
+	}
+
+	fn poll_flush(
+		mut self: std::pin::Pin<&mut Self>,
+		cx: &mut std::task::Context<'_>,
+	) -> std::task::Poll<std::io::Result<()>> {
+		if self.stalled.load(Ordering::SeqCst) {
+			return std::task::Poll::Pending;
+		}
+		std::pin::Pin::new(&mut self.inner).poll_flush(cx)
+	}
+
+	fn poll_close(
+		mut self: std::pin::Pin<&mut Self>,
+		cx: &mut std::task::Context<'_>,
+	) -> std::task::Poll<std::io::Result<()>> {
+		std::pin::Pin::new(&mut self.inner).poll_close(cx)
+	}
+}
+
+/// A turn-off whose acceptance the peer never reads still goes away and lets the going-away slot
+/// go, so a peer that holds its link open and stops reading cannot keep the device off the air and
+/// deny the operator the USER button (BTC, "Turning off").
+#[tokio::test(start_paused = true)]
+async fn a_turn_off_whose_answer_stalls_lets_the_slot_go() {
+	let rig = Rig::new();
+	let bluetooth = rig.load();
+	let mut feed = rig.controller.feed();
+	let stalled = Arc::new(AtomicBool::new(false));
+	let (client, device) = tokio::io::duplex(1 << 14);
+	let serving = {
+		let bluetooth = bluetooth.clone();
+		let mut device = Stalled {
+			inner: device.compat(),
+			stalled: stalled.clone(),
+		};
+		tokio::spawn(async move { serve(&mut device, &bluetooth, &Peer::default()).await })
+	};
+	let mut client = client.compat();
+	assert_eq!(next(&mut client).await, acts(&["turn-off"]));
+
+	// The peer asks, and then never reads another byte.
+	stalled.store(true, Ordering::SeqCst);
+	let ask = Message::BluetoothAct {
+		act: "turn-off".to_owned(),
+	};
+	write_message(&mut client, &ask.to_json()).await.unwrap();
+
+	until("the feeds are told", || {
+		feed.going().now_or_never().is_some()
+	})
+	.await;
+	feed.told();
+	until("the going-away slot is let go", || {
+		rig.controller.busy().is_none()
+	})
+	.await;
+	serving.abort();
+}
+
+/// A press while the device is going away opens no window, so the controller and the window give
+/// one answer to whether the device is to be on the air (BTC, CTL).
+#[tokio::test]
+async fn a_press_while_the_device_is_going_away_opens_no_window() {
+	let rig = Rig::new();
+	rig.setting.set_on(false).unwrap();
+	let _session = rig.controller.session();
+	let bluetooth = rig.load();
+	let _rebooting = rig
+		.controller
+		.hold(Going {
+			act: Away::Power(PowerAct::Reboot),
+			cause: Cause::ManualControl,
+		})
+		.unwrap();
+
+	bluetooth.press();
+	assert_eq!(bluetooth.state(), off(None), "no window is opened");
+	assert!(
+		!bluetooth.state().on_air(),
+		"the device going away stays off the air"
+	);
+}
+
+/// A window whose end finds the going-away slot already held still ends, rather than staying open
+/// on the strength of a power act it cannot announce (BTC, "The window").
+#[tokio::test]
+async fn a_window_ends_even_where_the_going_away_slot_is_held() {
+	let rig = Rig::new();
+	rig.setting.set_on(false).unwrap();
+	let _session = rig.controller.session();
+	let bluetooth = rig.load();
+	bluetooth.press();
+	let opened = bluetooth.state().window.expect("a window is open");
+
+	let _rebooting = rig
+		.controller
+		.hold(Going {
+			act: Away::Power(PowerAct::Reboot),
+			cause: Cause::ManualControl,
+		})
+		.unwrap();
+	rig.advance(WINDOW);
+	bluetooth.end_window(opened);
+	assert_eq!(bluetooth.state(), off(None), "the window ended");
+	assert_eq!(rig.window.opened().unwrap(), None, "and is not kept");
 }

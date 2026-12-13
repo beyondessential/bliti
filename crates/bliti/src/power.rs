@@ -39,6 +39,9 @@ const TELL_TIMEOUT: Duration = Duration::from_secs(2);
 /// How long every session has to close its connection before the links are dropped regardless.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(3);
 
+/// How long an acceptance has to be handed to the link before the act is carried out regardless.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(2);
+
 /// Something a client can ask a device to do (CTL, "The acts").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act {
@@ -193,35 +196,42 @@ struct CannotAct {
 	reason: String,
 }
 
-/// An act accepted, which is not carried out until this goes away.
+/// An act accepted, of [CTL](Act) or of [BTC](crate::bluetooth::Act), which is not carried out
+/// until [`Accepted::carry_out`].
 ///
-/// Dropping it goes away and carries the act out, whether or not the acceptance reached the client
-/// that asked, so the going-away slot an act took is never stranded (CTL, "Going away").
-#[must_use = "dropping the acceptance is what carries the act out"]
-struct Accepted {
-	act: Act,
-	/// The going-away slot the act took, which going away lets go.
+/// Dropping it instead lets the going-away slot the act took go again, as dropping a [`Slot`]
+/// does, so an acceptance let go on any path between here and the act leaves no slot stranded and
+/// every later act refused. Call `carry_out` whether or not the acceptance reached the client that
+/// asked: it is the other half of the act, which the asking client not hearing does not undo.
+#[must_use = "an acceptance dropped rather than carried out never goes away"]
+pub struct Accepted<A> {
+	act: A,
+	/// The going-away slot the act took, where it took one, which going away lets go.
 	slot: Option<Slot>,
 }
 
-impl Accepted {
+impl<A: Copy> Accepted<A> {
+	/// An act accepted, holding `slot` where it took one.
+	pub(crate) fn new(act: A, slot: Option<Slot>) -> Self {
+		Self { act, slot }
+	}
+
 	/// The act accepted.
-	fn act(&self) -> Act {
+	pub fn act(&self) -> A {
 		self.act
 	}
-}
 
-impl fmt::Debug for Accepted {
-	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-		f.debug_struct("Accepted").field("act", &self.act).finish()
+	/// Go away and carry the act out, which is the whole of the act the client was told of.
+	pub fn carry_out(self) {
+		if let Some(slot) = self.slot {
+			slot.go();
+		}
 	}
 }
 
-impl Drop for Accepted {
-	fn drop(&mut self) {
-		if let Some(slot) = self.slot.take() {
-			slot.go();
-		}
+impl<A: fmt::Debug> fmt::Debug for Accepted<A> {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		f.debug_struct("Accepted").field("act", &self.act).finish()
 	}
 }
 
@@ -319,7 +329,7 @@ impl Controller {
 	}
 
 	/// Settle what to answer an `act`, logging it with the client that asked (CTL, "Going away").
-	fn ask(&self, name: &str, peer: &Peer) -> Result<Accepted, CannotAct> {
+	fn ask(&self, name: &str, peer: &Peer) -> Result<Accepted<Act>, CannotAct> {
 		let (client, client_version) = peer.named();
 		let answer = self.decide(name);
 		match &answer {
@@ -334,7 +344,7 @@ impl Controller {
 		answer
 	}
 
-	fn decide(&self, name: &str) -> Result<Accepted, CannotAct> {
+	fn decide(&self, name: &str) -> Result<Accepted<Act>, CannotAct> {
 		let Some(act) = Act::from_name(name).filter(|act| self.inner.acts.contains(act)) else {
 			return Err(CannotAct {
 				at: path(&[Segment::Name("act")]),
@@ -350,10 +360,7 @@ impl Controller {
 				at: path(&[]),
 				reason: format!("the device is already {}", already.doing()),
 			})?;
-		Ok(Accepted {
-			act,
-			slot: Some(slot),
-		})
+		Ok(Accepted::new(act, Some(slot)))
 	}
 
 	/// What holds the one accepted slot, where anything does.
@@ -592,10 +599,8 @@ where
 		match read::<Message>(&raw) {
 			Ok(Reading::Message(Message::Act { act })) => match controller.ask(&act, peer) {
 				Ok(accepted) => {
-					let answer = send(stream, &Message::Accepted).await;
-					// Goes away and carries the act out whether or not the answer got through, so
-					// neither half of the act is ever forgotten.
-					drop(accepted);
+					let answer = answer(stream, &Message::Accepted).await;
+					accepted.carry_out();
 					answer?;
 				}
 				Err(CannotAct { at, reason }) => {
@@ -631,6 +636,21 @@ async fn send<S: AsyncWrite + Unpin>(
 	write_message(stream, &message.to_json())
 		.await
 		.map_err(|err| SessionError::Stream(err.to_string()))
+}
+
+/// Hand an acceptance to the link, giving up after [`ANSWER_TIMEOUT`]. The write is flow-controlled
+/// down to the peer, so a peer that stops reading would otherwise leave it pending for as long as it
+/// holds the link, and the act it has already accepted never carried out.
+pub(crate) async fn answer<S: AsyncWrite + Unpin>(
+	stream: &mut S,
+	message: &Message,
+) -> Result<(), SessionError> {
+	match tokio::time::timeout(ANSWER_TIMEOUT, send(stream, message)).await {
+		Ok(written) => written,
+		Err(_) => Err(SessionError::Stream(
+			"the peer did not read the acceptance".to_owned(),
+		)),
+	}
 }
 
 #[cfg(test)]

@@ -25,7 +25,7 @@ use tokio::sync::{mpsc, watch};
 
 use crate::{
 	button::Button,
-	power::{Away, Cause, Controller, Going, Slot},
+	power::{Accepted, Away, Cause, Controller, Going, answer},
 	session::{Peer, SessionError},
 };
 
@@ -98,39 +98,6 @@ impl fmt::Display for Act {
 struct CannotAct {
 	at: String,
 	reason: String,
-}
-
-/// An act accepted, made and kept, which is not finished until this goes away.
-///
-/// Dropping it ends every connection where the act asks for that, whether or not the acceptance
-/// reached the client that asked, so the going-away slot an act took is never stranded (BTC,
-/// "Turning off").
-#[must_use = "dropping the acceptance is what ends every connection"]
-pub struct Accepted {
-	act: Act,
-	/// The going-away slot, where the act took one, which going away lets go.
-	slot: Option<Slot>,
-}
-
-impl Accepted {
-	/// The act accepted.
-	pub fn act(&self) -> Act {
-		self.act
-	}
-}
-
-impl fmt::Debug for Accepted {
-	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-		f.debug_struct("Accepted").field("act", &self.act).finish()
-	}
-}
-
-impl Drop for Accepted {
-	fn drop(&mut self) {
-		if let Some(slot) = self.slot.take() {
-			slot.go();
-		}
-	}
 }
 
 const TURNED_OFF: Going = Going {
@@ -251,6 +218,13 @@ impl Bluetooth {
 			tracing::debug!("USER button pressed while Bluetooth is on; ignored");
 			return;
 		}
+		// A window opened while the device is going away would have it advertising again with every
+		// new session ended at once, so the controller and the window give one answer to whether the
+		// device is on the air.
+		if let Some(going) = self.inner.controller.busy() {
+			tracing::info!(act = %going.act, "USER button pressed while the device is going away; ignored");
+			return;
+		}
 		// spec: BTC a device that cannot tell how long it has been running opens no window, since
 		// nothing could then tell when it ran out.
 		let Some(opened) = (self.inner.clock)() else {
@@ -316,13 +290,16 @@ impl Bluetooth {
 
 	/// End the window opened at `opened`, where it is still the one open and its time is up.
 	fn end_window(&self, opened: u64) {
-		{
+		// Taken under the lock, as an act's is, so a turn-on accepted in the gap is not disconnected
+		// by the window it was accepted ahead of. The window still ends where the slot is held.
+		let held = {
 			let _changing = self.changing();
 			if self.state().window != Some(opened)
-				|| (self.inner.clock)().is_some_and(|now| now < deadline(opened))
+				|| (self.inner.clock)().is_some_and(|now| opened <= now && now < deadline(opened))
 			{
 				return;
 			}
+			let held = self.inner.controller.hold(WINDOW_ENDED);
 			if let Err(err) = self.inner.window.set(None) {
 				tracing::warn!(%err, "cannot let go of the window that ended");
 			}
@@ -331,9 +308,10 @@ impl Bluetooth {
 				on: false,
 				window: None,
 			});
-		}
+			held
+		};
 		// spec: BTC a window's end ends every connection, with cause window-ended
-		match self.inner.controller.hold(WINDOW_ENDED) {
+		match held {
 			Ok(slot) => slot.go(),
 			Err(already) => {
 				tracing::info!(act = %already.act, "the window ended while the device is already going away")
@@ -343,7 +321,7 @@ impl Bluetooth {
 
 	/// Settle what to answer a `bluetooth-act`, logging it with the client that asked (BTC,
 	/// "Logging"). An act accepted has been made and kept by the time this returns.
-	fn ask(&self, name: &str, peer: &Peer) -> Result<Accepted, CannotAct> {
+	fn ask(&self, name: &str, peer: &Peer) -> Result<Accepted<Act>, CannotAct> {
 		let (client, client_version) = peer.named();
 		let answer = self.decide(name);
 		match &answer {
@@ -358,7 +336,7 @@ impl Bluetooth {
 		answer
 	}
 
-	fn decide(&self, name: &str) -> Result<Accepted, CannotAct> {
+	fn decide(&self, name: &str) -> Result<Accepted<Act>, CannotAct> {
 		let _changing = self.changing();
 		let state = self.state();
 		let Some(act) = Act::from_name(name).filter(|act| state.acts().contains(act)) else {
@@ -405,7 +383,7 @@ impl Bluetooth {
 			on: act == Act::TurnOn,
 			window: None,
 		});
-		Ok(Accepted { act, slot })
+		Ok(Accepted::new(act, slot))
 	}
 
 	/// What the device reports of its Bluetooth on the `default` feed (NFO, "Bluetooth").
@@ -480,11 +458,9 @@ where
 				match read::<Message>(&raw) {
 					Ok(Reading::Message(Message::BluetoothAct { act })) => match bluetooth.ask(&act, peer) {
 						Ok(accepted) => {
-							let answer = send(&mut writer, &Message::BluetoothAccepted).await;
-							// Ends every connection where the act asks for that, whether or not the
-							// answer got through, so neither half of the act is ever forgotten.
-							drop(accepted);
-							answer?;
+							let written = answer(&mut writer, &Message::BluetoothAccepted).await;
+							accepted.carry_out();
+							written?;
 						}
 						Err(CannotAct { at, reason }) => {
 							send(&mut writer, &Message::CannotAct { act, at, reason }).await?;

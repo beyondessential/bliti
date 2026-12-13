@@ -126,12 +126,12 @@ async fn going_away_tells_every_feed_then_ends_every_session_then_acts() {
 	let mut second = controller.feed();
 	let mut session = controller.session();
 
-	// Dropping the acceptance goes away, as serving the stream does.
+	// Carrying the acceptance out goes away, as serving the stream does.
 	let accepted = controller
 		.ask("reboot", &Peer::default())
 		.expect("accepted");
 	assert_eq!(accepted.act(), Act::Reboot);
-	drop(accepted);
+	accepted.carry_out();
 
 	assert_eq!(first.going().await, MANUAL(Act::Reboot));
 	assert_eq!(second.going().await, MANUAL(Act::Reboot));
@@ -161,11 +161,10 @@ async fn going_away_tells_every_feed_then_ends_every_session_then_acts() {
 async fn a_feed_opened_while_going_is_told_at_once() {
 	let (controller, _) = controller(vec![Act::Restart], false);
 	let _session = controller.session();
-	drop(
-		controller
-			.ask("restart", &Peer::default())
-			.expect("accepted"),
-	);
+	controller
+		.ask("restart", &Peer::default())
+		.expect("accepted")
+		.carry_out();
 	tokio::time::sleep(Duration::from_millis(50)).await;
 
 	let mut late = controller.feed();
@@ -182,11 +181,10 @@ async fn a_feed_opened_while_going_is_told_at_once() {
 #[tokio::test]
 async fn a_failed_act_leaves_the_device_taking_acts_again() {
 	let (controller, steps) = controller(vec![Act::PowerOff], true);
-	drop(
-		controller
-			.ask("power-off", &Peer::default())
-			.expect("accepted"),
-	);
+	controller
+		.ask("power-off", &Peer::default())
+		.expect("accepted")
+		.carry_out();
 	until(&steps, 2).await;
 	tokio::time::sleep(Duration::from_millis(50)).await;
 
