@@ -22,8 +22,17 @@ const POLL: Duration = Duration::from_millis(20);
 const DEBOUNCE: Duration = Duration::from_millis(60);
 
 /// How long to wait before asking for the line again, or before trying to start the watcher again,
-/// where either failed.
+/// the first time either failed.
 const RETRY: Duration = Duration::from_secs(10);
+
+/// How many times longer than the first wait the wait between attempts may grow, so a line that is
+/// never coming back costs a wakeup every few minutes rather than one every ten seconds for the
+/// life of the daemon.
+const BACKOFF: u32 = 64;
+
+/// How many failures in a row are worth a log line each, before the rest are logged at debug: by
+/// then the line is plainly not coming back, and a line every wait only fills the journal.
+const LOUD: u32 = 3;
 
 /// How many reads in a row must agree before the lever's line is taken to have changed, so contact
 /// bounce is not a press and a held lever is not many.
@@ -84,6 +93,42 @@ impl Edged for gpio::Edges {
 /// Starts the thread that watches the line, or says why it could not.
 type Start = Box<dyn FnMut() -> io::Result<()> + Send>;
 
+/// How long to wait between attempts at something that keeps failing, doubling with each failure
+/// in a row up to [`BACKOFF`] times the first wait, and back to the first wait once one works.
+///
+/// Retrying never gives up: a device whose USER button is never read cannot be put on the air, and
+/// is unreachable. It is the cadence that backs off, and the logging with it.
+struct Retry {
+	first: Duration,
+	wait: Duration,
+	failures: u32,
+}
+
+impl Retry {
+	const fn new(first: Duration) -> Self {
+		Self {
+			first,
+			wait: first,
+			failures: 0,
+		}
+	}
+
+	/// Note a failure: how long to wait before trying again, and whether it is one of the first
+	/// [`LOUD`], which are logged at full rate.
+	fn failed(&mut self) -> (Duration, bool) {
+		let wait = self.wait;
+		self.failures += 1;
+		self.wait = (self.wait * 2).min(self.first * BACKOFF);
+		(wait, self.failures <= LOUD)
+	}
+
+	/// Back to the first wait, once something worked.
+	fn worked(&mut self) {
+		self.wait = self.first;
+		self.failures = 0;
+	}
+}
+
 /// A button watched on a thread of its own, which blocks on the line and wakes only when it moves.
 ///
 /// The thread is started by the first [`Button::pressed`], and lives until the process exits: it
@@ -93,7 +138,7 @@ pub struct Watched {
 	presses: mpsc::UnboundedReceiver<()>,
 	/// Until the thread is running.
 	start: Option<Start>,
-	retry: Duration,
+	retry: Retry,
 }
 
 impl Watched {
@@ -114,21 +159,23 @@ impl Watched {
 		Self {
 			presses: pressed,
 			start: Some(Box::new(start)),
-			retry,
+			retry: Retry::new(retry),
 		}
 	}
 }
 
-/// Report each press on `presses` until nothing reads them, asking for the line again `retry` later
-/// wherever opening or reading it fails. Blocking.
+/// Report each press on `presses` until nothing reads them, asking for the line again `first` later
+/// wherever opening or reading it fails, and later still while it keeps failing. Blocking.
 fn watch<E: Edged>(
 	open: &impl Fn() -> io::Result<E>,
 	presses: &mpsc::UnboundedSender<()>,
-	retry: Duration,
+	first: Duration,
 ) {
+	let mut retry = Retry::new(first);
 	loop {
-		match open() {
+		let wait = match open() {
 			Ok(mut line) => {
+				retry.worked();
 				loop {
 					match line.next_edge() {
 						// The line is pulled up and goes low while the button is held, and the
@@ -145,12 +192,21 @@ fn watch<E: Edged>(
 						}
 					}
 				}
+				first
 			}
 			// A line that cannot be watched is retried for as long as the daemon runs, since a
-			// device that cannot be put on the air is unreachable.
-			Err(err) => tracing::warn!(%err, "cannot watch the USER button; retrying"),
-		}
-		thread::sleep(retry);
+			// device that cannot be put on the air is unreachable. Only the cadence backs off.
+			Err(err) => {
+				let (wait, loud) = retry.failed();
+				if loud {
+					tracing::warn!(%err, ?wait, "cannot watch the USER button; retrying");
+				} else {
+					tracing::debug!(%err, ?wait, "cannot watch the USER button; retrying");
+				}
+				wait
+			}
+		};
+		thread::sleep(wait);
 	}
 }
 
@@ -161,10 +217,18 @@ impl Button for Watched {
 		// watched, since a button that is never read leaves the device unreachable for good.
 		while let Some(start) = &mut self.start {
 			match start() {
-				Ok(()) => self.start = None,
+				Ok(()) => {
+					self.retry.worked();
+					self.start = None;
+				}
 				Err(err) => {
-					tracing::error!(%err, "cannot start watching the USER button; retrying");
-					tokio::time::sleep(self.retry).await;
+					let (wait, loud) = self.retry.failed();
+					if loud {
+						tracing::error!(%err, ?wait, "cannot start watching the USER button; retrying");
+					} else {
+						tracing::debug!(%err, ?wait, "cannot start watching the USER button; retrying");
+					}
+					tokio::time::sleep(wait).await;
 				}
 			}
 		}
@@ -416,12 +480,83 @@ mod tests {
 		let mut button = Watched {
 			presses: pressed,
 			start: Some(Box::new(start)),
-			retry: SOON,
+			retry: Retry::new(SOON),
 		};
 		tokio::time::timeout(Duration::from_secs(5), button.pressed())
 			.await
 			.expect("a press once the watcher could be started");
 		assert_eq!(starts.load(Ordering::SeqCst), 3, "two failures and a start");
+	}
+
+	/// A line that keeps failing is asked for on a lengthening cadence rather than the first one for
+	/// ever, only the first few failures are worth a log line each, and anything that works starts
+	/// the cadence over.
+	#[test]
+	fn retrying_backs_off_and_quietens_while_it_keeps_failing() {
+		let first = Duration::from_secs(10);
+		let mut retry = Retry::new(first);
+		assert_eq!(retry.failed(), (first, true));
+		assert_eq!(retry.failed(), (first * 2, true));
+		assert_eq!(retry.failed(), (first * 4, true));
+		assert_eq!(
+			retry.failed(),
+			(first * 8, false),
+			"the fourth failure in a row and every one after it is logged at debug"
+		);
+
+		let waits: Vec<Duration> = (0..20).map(|_| retry.failed().0).collect();
+		assert!(
+			waits.iter().all(|wait| *wait <= first * BACKOFF),
+			"the wait grows no further than the ceiling: {waits:?}"
+		);
+		assert_eq!(waits.last(), Some(&(first * BACKOFF)));
+
+		retry.worked();
+		assert_eq!(
+			retry.failed(),
+			(first, true),
+			"a line that came back and went again is asked for promptly"
+		);
+	}
+
+	/// A watcher that can never be started is tried for as long as the daemon runs, but on a
+	/// lengthening cadence, so a device whose line is simply not there does not wake and log every
+	/// ten seconds for ever.
+	#[tokio::test(start_paused = true)]
+	async fn a_watcher_that_can_never_be_started_backs_off() {
+		let first = Duration::from_secs(10);
+		let attempts = Arc::new(Mutex::new(Vec::new()));
+		let seen = attempts.clone();
+		let start = move || {
+			seen.lock().unwrap().push(tokio::time::Instant::now());
+			Err(io::Error::other("cannot spawn a thread"))
+		};
+		let (_presses, pressed) = mpsc::unbounded_channel();
+		let mut button = Watched {
+			presses: pressed,
+			start: Some(Box::new(start)),
+			retry: Retry::new(first),
+		};
+		// Never a press, since the watcher never starts; what an hour of trying costs is the point.
+		let hour = Duration::from_secs(60 * 60);
+		assert!(tokio::time::timeout(hour, button.pressed()).await.is_err());
+
+		let attempts = attempts.lock().unwrap().clone();
+		let gaps: Vec<Duration> = attempts.windows(2).map(|pair| pair[1] - pair[0]).collect();
+		assert_eq!(
+			gaps.get(..4),
+			Some(&[first, first * 2, first * 4, first * 8][..]),
+			"the wait doubles with each failure in a row"
+		);
+		assert!(
+			gaps.iter().all(|gap| *gap <= first * BACKOFF),
+			"the wait grows no further than the ceiling: {gaps:?}"
+		);
+		assert!(
+			attempts.len() < 20,
+			"an hour of retrying took {} attempts, where the first cadence alone would take 360",
+			attempts.len()
+		);
 	}
 
 	/// A line that reads what it is given, and then stays high.
