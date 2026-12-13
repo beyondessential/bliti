@@ -43,7 +43,7 @@ A device MUST serve any number of power streams at once, on one channel or acros
 
 Once it has accepted an act, a device MUST send `going-away`, carrying as `act` the act accepted, on the `default` feed of every channel where that feed is open, the channel of the client that asked included.
 
-A device also sends `going-away` with `act` `bluetooth-off` where it ends every connection for its Bluetooth, as [BTC](bluetooth.md) specifies.
+A device MUST also send `going-away`, carrying as `act` `bluetooth-off`, where it ends every connection for its Bluetooth, as [BTC](bluetooth.md) specifies.
 
 `going-away` MUST carry `cause`, saying why the device is going away:
 
