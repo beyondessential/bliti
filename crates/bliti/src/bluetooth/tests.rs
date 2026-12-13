@@ -294,13 +294,20 @@ async fn a_power_act_under_way_refuses_bluetooth_acts() {
 #[tokio::test]
 async fn a_change_that_cannot_be_kept_is_refused() {
 	let directory = tempfile::tempdir().unwrap();
-	// A directory where the file should be cannot be replaced by one.
-	std::fs::create_dir_all(directory.path().join("bluetooth.json/inside")).unwrap();
+	// A directory that cannot be written holds no setting, so the device reads as on and the change
+	// is the first write.
+	let kept = directory.path().join("lib");
+	std::fs::create_dir(&kept).unwrap();
+	std::fs::set_permissions(&kept, std::os::unix::fs::PermissionsExt::from_mode(0o555)).unwrap();
+	if std::fs::write(kept.join("probe"), b"").is_ok() {
+		// Whoever runs this writes a read-only directory regardless, so no write here can fail.
+		return;
+	}
 	let (clock, _) = clock(0);
 	let controller = controller();
 	let bluetooth = Bluetooth::load(
 		Store::new(
-			directory.path().join("bluetooth.json/inside"),
+			kept.join("bluetooth.json"),
 			directory.path().join("window.json"),
 		),
 		controller.clone(),
