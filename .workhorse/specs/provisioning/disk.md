@@ -142,7 +142,7 @@ The step MUST report:
 | --- | --- |
 | `done` | each file of the Iti's software is installed as [Installing the Iti's software](#installing-the-itis-software) has it, bliti's service is enabled, the network packages are wholly installed, and each service of [The network's services](#the-networks-services) is in its state |
 | `not-done` | the disk holds a system, and a file of the Iti's software is missing or differs, bliti's service is not enabled, a network package is not wholly installed, or a service of [The network's services](#the-networks-services) is in another state |
-| `unknown` | the disk cannot be found or read, it holds no system to install into, its root volume cannot be opened, the medium carries no software to install, or the bliti package is wholly installed and its record of its installed files cannot be read |
+| `unknown` | the disk cannot be found or read, it holds no system to install into, its root volume cannot be opened, the medium carries no software to install, or its system's package database, or its record of the bliti package's installed files where it holds any of the package, cannot be read |
 
 The step MUST NOT need the carried packages to determine its done-state.
 
@@ -150,19 +150,19 @@ The step SHOULD give as its reason what is missing or differs, or why the done-s
 
 ## Installing the Iti's software
 
-The step MUST install each file of the Iti's software in the disk's root filesystem, at the path it has under `system/`, byte for byte and with the permission bits the medium gives it.
+The step MUST install each file of the Iti's software in the disk's root filesystem, at the path it has under `system/`, byte for byte and with the permission bits the medium gives it, other than a file of the bliti package's.
 
 The Iti's software MUST hold each file the [bliti package](../package.md#what-it-installs) installs, at the path the package installs it to, and the fleet's options at `/etc/bliti/daemon.env`.
 
 > [!NOTE]
 > Installing the package later takes these files over where they lie, so nothing the step installed is left shadowing the package's own.
 
-Where the disk's system holds the bliti package wholly installed, a file of the Iti's software at a path among those the package's installed files are recorded at is the package's: it is installed where a file is at that path, whatever it holds and whatever its permission bits, and the step MUST NOT write over it.
+Where the disk's system holds any of the bliti package, wholly installed or left partly installed, a file of the Iti's software at a path among those the package's installed files are recorded at is a file of the package's: it is installed where a file is at that path, whatever it holds and whatever its permission bits, and the step MUST NOT write over it.
 
-The step MUST fail, saying so, where the disk's system holds the bliti package wholly installed and its record of the package's installed files cannot be read.
+The step MUST fail, saying so, and MUST write no file of the Iti's software, where the disk's system's package database cannot be read, or the system holds any of the bliti package and its record of the package's installed files cannot be read.
 
 > [!NOTE]
-> An Iti updated from the apt repository holds a newer bliti than the medium carries. Writing the medium's over it would leave the package manager recording a version the Iti does not run, with nothing to upgrade.
+> An Iti updated from the apt repository holds a newer bliti than the medium carries, and one whose update was cut short holds its newer files already. Writing the medium's over it would leave the package manager recording a version the Iti does not run, with nothing to upgrade.
 
 The step MUST enable bliti's service, `bliti.service`, with a symbolic link at `/etc/systemd/system/multi-user.target.wants/bliti.service` to `/usr/lib/systemd/system/bliti.service`, in place of whatever is at that path.
 
@@ -189,9 +189,9 @@ The step MUST NOT start a service of the disk's system while it installs the car
 
 The step MUST put each service of [The network's services](#the-networks-services) in its state.
 
-The step MUST flush what it writes to the disk, and MUST pass only once each file reads back as the medium carries it, the link reads back to `/usr/lib/systemd/system/bliti.service`, the network packages read back as wholly installed, and each service of [The network's services](#the-networks-services) reads back in its state.
+The step MUST flush what it writes to the disk, and MUST pass only once each file of the Iti's software reads back as installed, as this section has it, the link reads back to `/usr/lib/systemd/system/bliti.service`, the network packages read back as wholly installed, and each service of [The network's services](#the-networks-services) reads back in its state.
 
-Where the disk already holds each file of the Iti's software, bliti's service is enabled, the network packages are wholly installed and each service of [The network's services](#the-networks-services) is in its state, the step MUST pass without writing.
+Where the disk already holds each file of the Iti's software as installed, bliti's service is enabled, the network packages are wholly installed and each service of [The network's services](#the-networks-services) is in its state, the step MUST pass without writing.
 
 ### The network's services
 

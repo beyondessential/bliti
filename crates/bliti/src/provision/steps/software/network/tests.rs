@@ -40,6 +40,41 @@ fn a_package_not_wholly_installed_or_absent_is_lacking() {
 }
 
 #[test]
+fn a_held_package_is_wholly_installed() {
+	let root = root_with("Package: iwd\nStatus: hold ok installed\n");
+	assert!(Status::read(root.path()).unwrap().installed("iwd"));
+}
+
+#[test]
+fn a_package_is_present_from_its_unpacking_until_its_removal() {
+	for (status, present) in [
+		("install ok installed", true),
+		("hold ok installed", true),
+		("install ok unpacked", true),
+		("install ok half-configured", true),
+		("install reinstreq half-installed", true),
+		("install ok triggers-pending", true),
+		("deinstall ok config-files", false),
+		("purge ok not-installed", false),
+	] {
+		let root = root_with(&format!("Package: bliti\nStatus: {status}\n"));
+		let status_read = Status::read(root.path()).unwrap();
+		assert_eq!(status_read.present("bliti"), present, "{status}");
+	}
+	let root = root_with("Package: iwd\nStatus: install ok installed\n");
+	assert!(!Status::read(root.path()).unwrap().present("bliti"));
+}
+
+#[test]
+fn the_most_installed_architecture_of_a_package_counts() {
+	let root = root_with(
+		"Package: bliti\nStatus: install ok unpacked\nArchitecture: arm64\n\n\
+		 Package: bliti\nStatus: deinstall ok config-files\nArchitecture: armhf\n",
+	);
+	assert!(Status::read(root.path()).unwrap().present("bliti"));
+}
+
+#[test]
 fn a_journalled_change_marks_the_package_manager_interrupted() {
 	let root = root_with(
 		"Package: iwd\nStatus: install ok installed\n\nPackage: hostapd\nStatus: install ok installed\n",

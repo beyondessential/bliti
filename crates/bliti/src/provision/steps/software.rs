@@ -260,11 +260,11 @@ fn install_packages(root: &Path, debs: &Path, installer: &dyn Installer) -> Resu
 	installer.install(root, debs, &names)
 }
 
-/// The paths, under the root filesystem at `root`, the package installed, where its system holds the
-/// package wholly installed: files there are the package manager's to replace, not the step's.
+/// The paths, under the root filesystem at `root`, the package installed, where its system holds any
+/// of it: files there are the package manager's to replace, not the step's.
 // spec: PDSK#installing-the-itis-software
 fn owned(root: &Path) -> Result<HashSet<PathBuf>, String> {
-	if !Status::read(root).is_ok_and(|status| status.installed(PACKAGE)) {
+	if !Status::read(root)?.present(PACKAGE) {
 		return Ok(HashSet::new());
 	}
 	let list = fs::read_to_string(root.join(PACKAGE_FILES))
@@ -299,8 +299,8 @@ fn lacks(
 		.collect()
 }
 
-/// What the root filesystem at `root` lacks of `file`, if anything: only a file in place, where it
-/// is at one of the paths in `owned`.
+/// What the root filesystem at `root` lacks of `file`, if anything. A file at a path in `owned` need
+/// only be there.
 fn lack(root: &Path, file: &File, owned: &HashSet<PathBuf>) -> Option<String> {
 	let place = root.join(&file.path);
 	let shown = shown(&place, root);
