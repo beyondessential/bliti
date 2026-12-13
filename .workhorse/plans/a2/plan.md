@@ -1,0 +1,72 @@
+# Gate control behind the device password
+
+Specs: [CPW](../../specs/control/password.md), with the `locked` answer in [CTL](../../specs/control/overview.md) and [CFG](../../specs/network/session.md), withheld secrets in [NET](../../specs/network/overview.md), the `control-protection` fact in [NFO](../../specs/device-info.md), the app-wide prompt rules in [WEB](../../specs/web-app.md), the prompts in [CSCR](../../specs/control/screen.md) and [NSCR](../../specs/network/screen.md), [VIEW](../../specs/device-view.md), and [SEC](../../specs/security.md). Mockup: `.workhorse/design/mockups/a2/password-prompt.html`.
+
+## Approach
+
+### Checking the password
+
+The daemon runs as root (`services/bliti.service`), so it can authenticate the control account through PAM under a service of its own (`/etc/pam.d/bliti`).
+PAM rather than reading the shadow file is what lets the OS's own failure policy (faillock, faildelay) govern repeated attempts, which CPW leaves to the OS.
+A PAM conversation can block (faildelay alone is a couple of seconds on a wrong password), so run it off the async runtime.
+PAM through `pam-client`, behind a default-on `pam` feature (like `tpm`): building it needs libpam0g-dev and libclang-dev, and a build without it reports control as failed wherever the account has a password.
+
+CPW's open/protected/failed needs checking without trying a password. Open: no such account, shadow password field empty, `!`/`*`-locked, or account expired. Failed (control locked, fact `broken`): shadow unreadable, or PAM erroring for anything other than a bad password (missing service, `PAM_SYSTEM_ERR` and the like). PAM's own refusals of a right password (faillock, expired password) are just `refused`.
+
+### The control account
+
+`--control-account <name>` on `bliti daemon`, alongside `--network` and `--network-backend` (CPW names it).
+With none, the first regular user: lowest UID within `UID_MIN`..`UID_MAX` from `/etc/login.defs` (1000..60000 on Debian and Ubuntu).
+
+### Channel state
+
+The channel holds an `unlocked` flag, set by the unlock stream only when control was protected at the time, and read by the control stream and the configuration session. It never clears for the channel's life (CPW).
+Open, protected or failed is re-evaluated on every `unlock`, `act`, proposal, `wps` and `confirm`, not cached on the channel.
+On setting the flag, every configuration session open on the channel re-sends `configuration` with secrets in full (CFG).
+
+### Wire
+
+- `unlock { password }` on a new stream role; answers `unlocked` or `refused { reason }`, retryable on the same stream.
+- `locked` as a third answer to `act` (CTL) and to a proposal, `wps` or `confirm` (CFG). `wps` on a locked channel gets `locked` alone, with no `configuration` first. No `state` follows a `locked` proposal.
+- `unlock` refusals reuse CTL's `refused`.
+- Secrets (`passphrase` of psk/sae/psk-sae, enterprise `password`, `client-key`, `client-key-passphrase`) serialise as `null` on a locked channel; a proposal carrying `null` for one is `invalid` at that member. The hotspot passphrase is always sent.
+- `control-protection` fact, `password`, `open`, or `broken` with a reason; sampled with the other facts so a change made over SSH shows up, and re-sent as soon as it differs from the last value sent.
+
+### Web app
+
+- The fact drives whether to prompt; a `locked` answer also prompts, which covers a fact not yet received.
+- One shared unlock helper (WEB): asks in place, carries on unless cancelled, never asks again once unlocked. One unlocked flag per connection, dropped on disconnect. The password lives only in the prompt's component state, cleared on answer, cancel or disconnect; the field is `autocomplete="off"`.
+- Power acts: the password field joins the existing inline confirmation in `Control.jsx`; on `unlocked`, send the act unless the confirmation was cancelled; on `locked`, reopen the confirmation.
+- Network: the field joins `SessionBar` in `Network.jsx` on Apply and on WPS; on `locked`, back to the previous stage with edits.
+- Withheld secrets: hidden field with a Show button that unlocks in place. The draft tracks which secret fields were withheld and untouched, and fills them from the re-sent `configuration`; Apply never sends a `null` secret.
+- VIEW: no tile for `control-protection`.
+- Open control: a `.notice` on the Control screen.
+
+### Trade-offs recorded from the working doc
+
+- A BES-signed, self-expiring ticket was dropped as too complicated (issuance, signing key, key rotation in the image, a forward-only device clock).
+- Username-and-password, a bliti group, root's password, a bliti-specific lockout, keeping the password for the tab's life, asking on opening Network settings, and a signal-strength floor were all considered and not chosen. The working doc has the reasons.
+- Asking on Apply rather than on opening Network settings means someone without the password can hold the single configuration session busy.
+- Network secrets were open to any token holder; they are now withheld until unlocked, since a photo of the sticker does not show presence. The hotspot passphrase stays open because it is meant to be handed out.
+- Control fails closed when the device cannot check; disabling the control account opens control (SEC records it).
+- Whether a channel opened through a C1 debug volume needs the password is C1's to decide (filed there).
+
+## Build
+
+- [x] Control account resolution: daemon option, defaulting to the first regular user
+- [x] Protected/open/failed check (account exists, shadow entry usable, check errors fail closed)
+- [x] PAM authentication off the async runtime, plus `services/` PAM file and README entry
+- [x] Channel unlocked flag
+- [x] `unlock` stream: `unlocked` / `refused`, retryable, logged with client name and version, password never logged
+- [x] `locked` answer on `act` (CTL) and on proposals, `wps` and `confirm` (CFG); log `locked` acts
+- [x] Withhold network secrets as `null` on a locked channel; re-send `configuration` on unlock; reject `null` secrets in proposals
+- [x] `control-protection` fact, including `broken`, re-sent on change
+- [x] Web: client `unlock` call and per-connection unlocked state
+- [x] Web: password in the act confirmation, retry on `refused`, act sent on `unlocked`
+- [x] Web: password in the session bar on Apply and WPS
+- [x] Web: withheld secrets hidden with Show-to-unlock, filled from the re-sent configuration before Apply
+- [x] Web: no `control-protection` tile in the device view
+- [x] Web: open-control notice
+- [x] Device tests (unlock, locked answers, open re-evaluated each time, unlocked survives password change)
+- [x] CLI: `bliti configure --unlock` asks for the password at the terminal
+- [x] Playwright tests against the fake client
