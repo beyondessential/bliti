@@ -1,7 +1,8 @@
-// One Tailscale stream (TSC), Tamanu stream (TMU) or Bluetooth stream (BTC), held for as long as the screen using it is
-// shown: the acts the device lists, the act asked for until the device answers it, and what the
-// device said of it. The Status screen's rows, the Tailscale screen and the sign-in screen each hold
-// their own, so each opens a stream on showing and closes it on leaving (STAT, TSCR).
+// One Tailscale stream (TSC), Tamanu stream (TMU) or Bluetooth stream (BTC), held for as long as
+// the screen using it is shown: the acts the device lists, the act asked for until the device
+// answers it, and what the device said of it. The Status screen's rows, the Tailscale screen and
+// the sign-in screen each hold their own, so each opens a stream on showing and closes it on
+// leaving (STAT, TSCR).
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
