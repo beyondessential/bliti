@@ -22,5 +22,5 @@ Taken from `third-party-builds` and `bestool`, so bliti matches them rather than
 - [x] CI builds and tests the package on every pull request, on an arm64 runner.
 - [x] Provisioning image: the medium's `system/` tree laid out as the package does, plus `/etc/bliti/daemon.env`; enable link to `/usr/lib/systemd/system/bliti.service`; the medium's own binary and bluetoothd files at the package's paths too. `provision/test.sh` and the software step's code and tests follow.
 - [x] Rewrite `services/README.md` around the package: what it carries, what an installer still provides.
-- [ ] Repository secret `RELEASE_PLZ_TOKEN`, so release-plz's tag starts `release.yml` and its pull request runs CI (a repository admin).
+- [x] Record what publishing waits on outside this repository as cards: M5 (BES Tools' collector and key fingerprint), N5 (the upload role) and P5 (the `v*` tag ruleset, the `release` environment and `RELEASE_PLZ_TOKEN`).
 - [ ] Check on the prototype: install the deb on the `pi` image, upgrade over it, remove and purge.
