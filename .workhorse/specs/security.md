@@ -146,7 +146,8 @@ Any software on a device can read its board ID, so anyone who has had access to 
 
 An observer who has not scanned the QR code can still tell that some bliti device is present, because the service UUID is advertised in the clear so that clients can filter a scan on it.
 
-A device whose Bluetooth is off, as [BTC](control/bluetooth.md) specifies, advertises nothing outside a window, and an observer can tell nothing of it then.
+A device whose Bluetooth is off, as [BTC](control/bluetooth.md) specifies, advertises nothing outside a window, so there is nothing for a scan to filter on and nothing to recognise it by.
+The controller stays powered, and nothing is claimed here about what else an observer close enough to probe the radio may learn of it.
 
 ### A device can be followed
 
