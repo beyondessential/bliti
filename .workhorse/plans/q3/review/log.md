@@ -99,3 +99,52 @@ Spec: the device now ignores a press while going away, which BTC did not cover. 
 Verified rather than taken on trust: the `watch` loop and the bounded write were read directly, and the notice's rendering was checked for both the announcement and the visible wording.
 
 Checkpoint: `cargo fmt --check` clean; 1181 + 249 + 33 tests passing with only the known root-filesystem failure; clippy clean bar two pre-existing deprecations; Playwright 742 passing.
+
+## Round 3
+
+Two reviewers over round 2's diff: bugs on its own, and accessibility, performance and conventions as one agent with three lenses, each briefed with both ledgers and told to attack round 2's fixes.
+
+Round 2's handoff fix had regressed again, the third round running in the same place:
+
+- **A cancelled stream lost the act.** `decide` keeps the change before `Accepted` exists, and the acceptance write is a cancellation point. A client that disconnected mid-write dropped the future, `Accepted`'s `Drop` released the slot, and the device was left with Bluetooth kept off but no connection ended. Power acts had the same shape.
+- **The two-second bound truncated frames.** `write_delimited` is three awaits (prefix, body, flush), so the timeout could cancel it mid-frame and leave a truncated frame with no answer. A kept turn-on read as a failure on a slow link.
+
+A third critical was not a regression: the window is kept under `/run/bliti`, which is the unit's `RuntimeDirectory` with no `RuntimeDirectoryPreserve`. systemd deletes it on every stop, a restart included, so BTC's "keeps a window across a restart" has not held since the window was built.
+
+### Round 3 triage and fixes
+
+Filed 14: three critical, six suggestions, five nits.
+
+The handoff was fixed a third time, but by deleting mechanism rather than picking another direction to fail in. The act is carried out before the acceptance is written, and the timeout is gone: the existing teardown unblocks a write no peer is reading. Three reviewers converged on this prescription independently. Nothing else in this area was touched, since there was no review round left to check it.
+
+Also fixed:
+
+- `useActs` now clears its pending ask where an acceptance is the whole answer, so the Bluetooth buttons stay enabled after a turn-on.
+- The button watcher's retry backs off.
+- SEC now says only that an off-air device advertises nothing.
+
+Needs you (3):
+
+- The window deleted on restart. Either set `RuntimeDirectoryPreserve=restart`, which also keeps the iwd and hostapd files there, or move the window to disk with the boot id beside the stamp. It needs a decision about the device's runtime layout, and hardware to check it.
+- The off-air connection gate refuses the session, not the connection. That needs a behaviour change or a spec change.
+- STAT, carried from round 1: the Status screen always opens a Bluetooth stream.
+
+Needs a card (1): a value type for the open window, holding the stale-stamp and clamp rules once.
+
+Skipped (4), as tidying that changes nothing an operator depends on:
+
+- The countdown's wording.
+- The pre-filled live region, which is the app-wide pattern.
+- Doc comments restating signatures.
+- Parked test threads, together with a watcher thread not restarted after a panic.
+
+The loop ended at its cap of three rounds, with round 3 not clean.
+
+Checkpoint, run directly because the checkpoint agent hit a spend limit:
+
+- `cargo fmt --check` clean.
+- Tests: 1185 + 249 + 33 passing, with only the known root-filesystem failure.
+- clippy clean bar the two old deprecations.
+- Playwright: 761 passing across both projects.
+
+Round 3's handoff fix has had no review round of its own.
