@@ -109,7 +109,7 @@ pub async fn run(
 	let bluetooth = Bluetooth::load(
 		bluetooth::Store::system(),
 		controller.clone(),
-		Arc::new(crate::facts::Facts::since_boot),
+		Arc::new(crate::facts::Facts::since_boot_read),
 	);
 	let _window = AbortOnDrop(tokio::spawn(bluetooth.clone().keep_window()).abort_handle());
 	let _button = AbortOnDrop(

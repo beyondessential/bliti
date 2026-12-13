@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use bliti_core::channel::envelope::read;
 use futures::FutureExt;
@@ -9,9 +9,20 @@ use crate::power::{Act as PowerAct, System};
 
 /// A clock that stands still until moved.
 fn clock(start: u64) -> (Clock, Arc<AtomicU64>) {
+	let (clock, now, _) = breakable(start);
+	(clock, now)
+}
+
+/// A clock that stands still until moved, and that can be made unreadable.
+fn breakable(start: u64) -> (Clock, Arc<AtomicU64>, Arc<AtomicBool>) {
 	let now = Arc::new(AtomicU64::new(start));
-	let reading = now.clone();
-	(Arc::new(move || reading.load(Ordering::SeqCst)), now)
+	let broken = Arc::new(AtomicBool::new(false));
+	let (reading, failing) = (now.clone(), broken.clone());
+	(
+		Arc::new(move || (!failing.load(Ordering::SeqCst)).then(|| reading.load(Ordering::SeqCst))),
+		now,
+		broken,
+	)
 }
 
 struct Nothing;
@@ -191,6 +202,46 @@ async fn a_press_opens_and_restarts_a_window_only_while_off() {
 	assert_eq!(rig.store.window().unwrap(), None);
 }
 
+/// A clock that cannot be read opens no window, holds none open, and ends the one open, so a
+/// window is never left to run for ever (BTC, "The window").
+#[tokio::test]
+async fn a_clock_that_cannot_be_read_holds_no_window_open() {
+	let directory = tempfile::tempdir().unwrap();
+	let store = Store::new(
+		directory.path().join("lib/bluetooth.json"),
+		directory.path().join("run/window.json"),
+	);
+	store.set_on(false).unwrap();
+	let (clock, _now, broken) = breakable(1_000_000);
+	let load = || Bluetooth::load(store.clone(), controller(), clock.clone());
+
+	let bluetooth = load();
+	broken.store(true, Ordering::SeqCst);
+	bluetooth.press();
+	assert_eq!(bluetooth.state().window, None, "no window is opened");
+
+	// A window opened while the clock could be read ends as soon as it cannot.
+	broken.store(false, Ordering::SeqCst);
+	bluetooth.press();
+	let opened = bluetooth.state().window.expect("a window is open");
+	broken.store(true, Ordering::SeqCst);
+	bluetooth.end_window(opened);
+	assert_eq!(bluetooth.state(), off(None), "the window ends");
+
+	// And a kept window is not held open by a clock that cannot be read.
+	broken.store(false, Ordering::SeqCst);
+	let bluetooth = load();
+	bluetooth.press();
+	let opened = bluetooth.state().window.expect("a window is open");
+	broken.store(true, Ordering::SeqCst);
+	assert_eq!(load().state(), off(None), "no window is held open");
+	assert_eq!(
+		store.window().unwrap(),
+		Some(opened),
+		"and what is kept is left to be judged once the clock reads again"
+	);
+}
+
 /// A window that runs out ends every connection with cause `window-ended`, and takes the device off
 /// the air (BTC, "The window").
 #[tokio::test(start_paused = true)]
@@ -199,7 +250,7 @@ async fn a_window_that_runs_out_goes_away() {
 	rig.store.set_on(false).unwrap();
 	// The window's timer sleeps on the runtime's clock, so the device's clock follows it here.
 	let start = tokio::time::Instant::now();
-	let clock: Clock = Arc::new(move || start.elapsed().as_millis() as u64);
+	let clock: Clock = Arc::new(move || Some(start.elapsed().as_millis() as u64));
 	let bluetooth = Bluetooth::load(rig.store.clone(), rig.controller.clone(), clock);
 	let mut feed = rig.controller.feed();
 	tokio::spawn(bluetooth.clone().keep_window());

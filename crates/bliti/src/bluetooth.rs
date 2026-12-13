@@ -34,8 +34,9 @@ pub mod store;
 /// How long a press of the USER button puts a device whose Bluetooth is off on the air.
 pub const WINDOW: Duration = Duration::from_secs(10 * 60);
 
-/// Milliseconds since boot, as the device stamps what it reports and keeps the window by.
-pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
+/// Milliseconds since boot, which the window is kept and judged by, and nothing where the device
+/// cannot tell how long it has been running.
+pub type Clock = Arc<dyn Fn() -> Option<u64> + Send + Sync>;
 
 /// Whether Bluetooth is on, and the window open now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -170,9 +171,17 @@ impl Bluetooth {
 			tracing::warn!(%err, "cannot read the window; holding none open");
 			None
 		});
+		// spec: BTC a device that cannot tell how long it has been running holds no window open. What
+		// is kept is left alone, since nothing here can tell whether it has run out.
 		let now = clock();
-		let window = kept.filter(|&opened| !on && now < deadline(opened));
-		if window != kept
+		if now.is_none() {
+			tracing::error!(
+				"cannot tell how long the device has been running; holding no window open"
+			);
+		}
+		let window = now.and_then(|now| kept.filter(|&opened| !on && now < deadline(opened)));
+		if now.is_some()
+			&& window != kept
 			&& let Err(err) = store.set_window(None)
 		{
 			tracing::warn!(%err, "cannot let go of a window that has run out");
@@ -200,7 +209,7 @@ impl Bluetooth {
 				directory.join("window.json"),
 			),
 			controller,
-			Arc::new(crate::facts::Facts::since_boot),
+			Arc::new(crate::facts::Facts::since_boot_read),
 		)
 	}
 
@@ -231,7 +240,14 @@ impl Bluetooth {
 			tracing::debug!("USER button pressed while Bluetooth is on; ignored");
 			return;
 		}
-		let opened = (self.inner.clock)();
+		// spec: BTC a device that cannot tell how long it has been running opens no window, since
+		// nothing could then tell when it ran out.
+		let Some(opened) = (self.inner.clock)() else {
+			tracing::error!(
+				"cannot tell how long the device has been running; the USER button opens no window"
+			);
+			return;
+		};
 		if let Err(err) = self.inner.store.set_window(Some(opened)) {
 			tracing::warn!(%err, "cannot keep the window; a restart of bliti will end it");
 		}
@@ -278,7 +294,11 @@ impl Bluetooth {
 				}
 				continue;
 			};
-			let left = deadline(opened).saturating_sub((self.inner.clock)());
+			// A clock that cannot be read ends the window at once rather than holding it open.
+			let left = match (self.inner.clock)() {
+				Some(now) => deadline(opened).saturating_sub(now),
+				None => 0,
+			};
 			tokio::select! {
 				() = tokio::time::sleep(Duration::from_millis(left)) => self.end_window(opened),
 				changed = changes.changed() => if changed.is_err() {
@@ -292,7 +312,9 @@ impl Bluetooth {
 	fn end_window(&self, opened: u64) {
 		{
 			let _changing = self.changing();
-			if self.state().window != Some(opened) || (self.inner.clock)() < deadline(opened) {
+			if self.state().window != Some(opened)
+				|| (self.inner.clock)().is_some_and(|now| now < deadline(opened))
+			{
 				return;
 			}
 			if let Err(err) = self.inner.store.set_window(None) {

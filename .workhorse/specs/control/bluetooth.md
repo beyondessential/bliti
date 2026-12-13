@@ -47,6 +47,8 @@ A window ends ten minutes after the press that opened or last restarted it, whet
 
 A device MUST keep a window, and the time it has left, across a restart of its bliti software.
 
+A device that cannot tell how long it has been running MUST NOT open a window, and MUST end one that is open.
+
 > [!NOTE]
 > Pressing the button needs the device opened, which is what makes turning Bluetooth back on a matter of physical access rather than of holding the QR code.
 > A window is a hard limit so that a device left with a client connected does not stay on the air indefinitely.
