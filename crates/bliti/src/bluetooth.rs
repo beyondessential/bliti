@@ -24,8 +24,8 @@ use futures::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio::sync::{mpsc, watch};
 
 use crate::{
+	button::Button,
 	power::{Away, Cause, Controller, Going, Slot},
-	provision::button::Button,
 	session::{Peer, SessionError},
 };
 
@@ -279,18 +279,13 @@ impl Bluetooth {
 		});
 	}
 
-	/// Open or restart the window on every press of `button`, for as long as the daemon runs. The
-	/// button is read only while Bluetooth is off, since a press while it is on is ignored.
+	/// Open or restart the window on every press of `button`, for as long as the daemon runs. Every
+	/// press is read as it comes, and [`Bluetooth::press`] drops the ones that change nothing, so a
+	/// press made while Bluetooth is on is ignored rather than kept for when it goes off.
 	pub async fn watch(self, mut button: impl Button) {
-		let mut changes = self.changes();
 		loop {
-			if changes.wait_for(|state| !state.on).await.is_err() {
-				return;
-			}
-			tokio::select! {
-				() = button.pressed() => self.press(),
-				() = async { let _ = changes.wait_for(|state| state.on).await; } => {}
-			}
+			button.pressed().await;
+			self.press();
 		}
 	}
 

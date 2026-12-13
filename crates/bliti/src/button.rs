@@ -1,4 +1,8 @@
-//! The USER button: one event for each press (PRV, "Going on the air").
+//! The USER button, and the case-switch lever, as the daemon and provisioning read them.
+//!
+//! The USER button is one event for each press, watched for edges (BTC, "The window"; PRV, "Going
+//! on the air"). The lever is read by level, since what it needs to know is that it was held and
+//! then let go (PHW, "The case switch").
 
 use std::{io, thread, time::Duration};
 
@@ -10,18 +14,19 @@ use crate::{facts::case, gpio};
 /// The line the USER button is on, by the name the kernel gives it on the pin header.
 const USER_LINE: &str = "GPIO27";
 
-/// How often the line is read, where it is polled.
+/// How often the lever's line is read.
 const POLL: Duration = Duration::from_millis(20);
 
 /// How long the line must hold its new level before the kernel reports an edge, so contact bounce
 /// is not a press and a held button is not many.
 const DEBOUNCE: Duration = Duration::from_millis(60);
 
-/// How long to wait before asking for the line again, where watching it failed.
+/// How long to wait before asking for the line again, or before trying to start the watcher again,
+/// where either failed.
 const RETRY: Duration = Duration::from_secs(10);
 
-/// How many reads in a row must agree before the line is taken to have changed, so contact bounce
-/// is not a press and a held button is not many.
+/// How many reads in a row must agree before the lever's line is taken to have changed, so contact
+/// bounce is not a press and a held lever is not many.
 const STABLE: u32 = 3;
 
 /// An input that is pressed.
@@ -58,20 +63,15 @@ impl Line for Named {
 	}
 }
 
-/// The USER button of the board, read at intervals, for provisioning, which is short-lived.
-pub fn user() -> Polled<Named> {
-	Polled::new(Named(USER_LINE))
-}
-
-/// The USER button of the board, watched for edges, for the daemon, which watches it for as long
-/// as it runs. The kernel debounces the line and wakes nothing until it moves.
-pub fn watched_user() -> Watched {
+/// The USER button of the board, watched for edges by the kernel, which debounces the line and
+/// wakes nothing until it moves.
+pub fn user() -> Watched {
 	Watched::watching(|| gpio::Edges::request(USER_LINE, DEBOUNCE), RETRY)
 }
 
 /// One line reporting each edge, the kernel debouncing it.
 pub trait Edged: Send {
-	/// Whether the line is high after the next edge. Blocking.
+	/// Whether the line is high after the next edge. Blocks until it moves.
 	fn next_edge(&mut self) -> io::Result<bool>;
 }
 
@@ -81,59 +81,94 @@ impl Edged for gpio::Edges {
 	}
 }
 
-/// A button watched on a thread of its own, which wakes only when the line moves.
-pub struct Watched(mpsc::UnboundedReceiver<()>);
+/// Starts the thread that watches the line, or says why it could not.
+type Start = Box<dyn FnMut() -> io::Result<()> + Send>;
+
+/// A button watched on a thread of its own, which blocks on the line and wakes only when it moves.
+///
+/// The thread is started by the first [`Button::pressed`], and lives until the process exits: it
+/// notices a dropped receiver only on its next send, and is otherwise blocked in [`Edged`]. That
+/// suits both consumers, which hold the button for as long as they run.
+pub struct Watched {
+	presses: mpsc::UnboundedReceiver<()>,
+	/// Until the thread is running.
+	start: Option<Start>,
+	retry: Duration,
+}
 
 impl Watched {
 	/// Watch the button on the line `open` gives, asking for the line again `retry` later wherever
-	/// opening or reading it fails, for as long as anything holds the button.
+	/// opening or reading it fails.
 	fn watching<E: Edged + 'static>(
-		mut open: impl FnMut() -> io::Result<E> + Send + 'static,
+		open: impl Fn() -> io::Result<E> + Clone + Send + 'static,
 		retry: Duration,
 	) -> Self {
 		let (presses, pressed) = mpsc::unbounded_channel();
-		let watch = move || {
-			loop {
-				match open() {
-					Ok(mut line) => {
-						loop {
-							match line.next_edge() {
-								// The line is pulled up and goes low while the button is held, and
-								// the kernel has settled the bounce, so each fall is one press.
-								Ok(false) => {
-									if presses.send(()).is_err() {
-										return;
-									}
-								}
-								Ok(true) => {}
-								Err(err) => {
-									tracing::warn!(%err, "cannot read the USER button; asking for the line again");
-									break;
-								}
+		let start = move || {
+			let (open, presses) = (open.clone(), presses.clone());
+			thread::Builder::new()
+				.name("user-button".to_owned())
+				.spawn(move || watch(&open, &presses, retry))
+				.map(drop)
+		};
+		Self {
+			presses: pressed,
+			start: Some(Box::new(start)),
+			retry,
+		}
+	}
+}
+
+/// Report each press on `presses` until nothing reads them, asking for the line again `retry` later
+/// wherever opening or reading it fails. Blocking.
+fn watch<E: Edged>(
+	open: &impl Fn() -> io::Result<E>,
+	presses: &mpsc::UnboundedSender<()>,
+	retry: Duration,
+) {
+	loop {
+		match open() {
+			Ok(mut line) => {
+				loop {
+					match line.next_edge() {
+						// The line is pulled up and goes low while the button is held, and the
+						// kernel has settled the bounce, so each fall is one press.
+						Ok(false) => {
+							if presses.send(()).is_err() {
+								return;
 							}
 						}
+						Ok(true) => {}
+						Err(err) => {
+							tracing::warn!(%err, "cannot read the USER button; asking for the line again");
+							break;
+						}
 					}
-					// A line that cannot be watched is retried for as long as the daemon runs, since
-					// a device that cannot be put on the air is unreachable.
-					Err(err) => tracing::warn!(%err, "cannot watch the USER button; retrying"),
 				}
-				thread::sleep(retry);
 			}
-		};
-		if let Err(err) = thread::Builder::new()
-			.name("user-button".to_owned())
-			.spawn(watch)
-		{
-			tracing::error!(%err, "cannot watch the USER button; it will not be read");
+			// A line that cannot be watched is retried for as long as the daemon runs, since a
+			// device that cannot be put on the air is unreachable.
+			Err(err) => tracing::warn!(%err, "cannot watch the USER button; retrying"),
 		}
-		Self(pressed)
+		thread::sleep(retry);
 	}
 }
 
 #[async_trait]
 impl Button for Watched {
 	async fn pressed(&mut self) {
-		match self.0.recv().await {
+		// A thread that cannot be started is retried on the same cadence as a line that cannot be
+		// watched, since a button that is never read leaves the device unreachable for good.
+		while let Some(start) = &mut self.start {
+			match start() {
+				Ok(()) => self.start = None,
+				Err(err) => {
+					tracing::error!(%err, "cannot start watching the USER button; retrying");
+					tokio::time::sleep(self.retry).await;
+				}
+			}
+		}
+		match self.presses.recv().await {
 			Some(()) => {}
 			// Nothing watches the line any more, and nothing will press it again.
 			None => std::future::pending().await,
@@ -202,52 +237,7 @@ impl<B: Button> Button for Recorded<B> {
 	}
 }
 
-/// A button found by reading its line at intervals, which reads low while the button is held.
-pub struct Polled<L> {
-	line: L,
-	debounce: Debounce,
-	failing: bool,
-}
-
-impl<L: Line> Polled<L> {
-	pub fn new(line: L) -> Self {
-		Self {
-			line,
-			debounce: Debounce::new(),
-			failing: false,
-		}
-	}
-}
-
-#[async_trait]
-impl<L: Line> Button for Polled<L> {
-	async fn pressed(&mut self) {
-		loop {
-			tokio::time::sleep(POLL).await;
-			match self.line.is_high().await {
-				Ok(high) => {
-					if self.failing {
-						tracing::info!("reading the USER button again");
-						self.failing = false;
-					}
-					if self.debounce.sample(!high) {
-						return;
-					}
-				}
-				// A line that cannot be read is retried for as long as the daemon runs, since a device
-				// that cannot be put on the air is unreachable. Said once per failure, not on every read.
-				Err(err) => {
-					if !self.failing {
-						tracing::warn!(%err, "cannot read the USER button; retrying");
-						self.failing = true;
-					}
-				}
-			}
-		}
-	}
-}
-
-/// Settles a stream of reads into presses.
+/// Settles a stream of reads of the lever's line into presses and releases.
 struct Debounce {
 	/// What the line has settled at: held, or not.
 	held: bool,
@@ -256,26 +246,12 @@ struct Debounce {
 }
 
 impl Debounce {
-	/// Starts out taking the button as held, so one that is down as the daemon starts is not a press:
-	/// it counts once it has been let go and pressed again.
-	fn new() -> Self {
-		Self {
-			held: true,
-			disagreeing: 0,
-		}
-	}
-
-	/// Starts out taking the button as let go, so one that is down as the wait begins is a press.
+	/// Starts out taking the lever as let go, so one that is down as the wait begins is a press.
 	fn released() -> Self {
 		Self {
 			held: false,
 			disagreeing: 0,
 		}
-	}
-
-	/// Take a read, `true` if the button was found held, and say whether it makes a new press.
-	fn sample(&mut self, held: bool) -> bool {
-		self.settle(held) == Some(true)
 	}
 
 	/// Take a read, `true` if the button was found held, and say what it has settled at where that has
@@ -335,7 +311,10 @@ impl Button for Fake {
 mod tests {
 	use std::{
 		collections::VecDeque,
-		sync::{Arc, Mutex},
+		sync::{
+			Arc, Mutex,
+			atomic::{AtomicUsize, Ordering},
+		},
 	};
 
 	use super::*;
@@ -388,11 +367,10 @@ mod tests {
 	#[tokio::test]
 	async fn a_line_that_cannot_be_watched_is_asked_for_again() {
 		let edges = Edges::new([Err(io::Error::other("the line went away")), Ok(false)]);
-		let mut opens = 0;
+		let opens = Arc::new(AtomicUsize::new(0));
 		let mut button = Watched::watching(
 			move || {
-				opens += 1;
-				if opens == 1 {
+				if opens.fetch_add(1, Ordering::SeqCst) == 0 {
 					return Err(io::Error::other("the line is busy"));
 				}
 				Ok(edges.clone())
@@ -402,6 +380,48 @@ mod tests {
 		tokio::time::timeout(Duration::from_secs(1), button.pressed())
 			.await
 			.expect("a press once the line could be watched again");
+	}
+
+	/// A button held down as the daemon starts is not a press: the line is already low, and only the
+	/// fall after it has been let go is one.
+	#[tokio::test]
+	async fn a_button_held_as_the_daemon_starts_is_not_a_press() {
+		let edges = Edges::new([Ok(true)]);
+		let mut button = Watched::watching(move || Ok(edges.clone()), SOON);
+		assert!(
+			tokio::time::timeout(Duration::from_millis(100), button.pressed())
+				.await
+				.is_err(),
+			"letting a held button go was a press"
+		);
+	}
+
+	/// A watcher thread that cannot be started is tried again, rather than leaving the button unread
+	/// and the device unreachable for the daemon's life.
+	#[tokio::test]
+	async fn a_watcher_that_cannot_be_started_is_started_again() {
+		let edges = Edges::new([Ok(false)]);
+		let (presses, pressed) = mpsc::unbounded_channel();
+		let starts = Arc::new(AtomicUsize::new(0));
+		let (counting, line) = (starts.clone(), edges.clone());
+		let start = move || {
+			if counting.fetch_add(1, Ordering::SeqCst) < 2 {
+				return Err(io::Error::other("cannot spawn a thread"));
+			}
+			let (line, presses) = (line.clone(), presses.clone());
+			thread::Builder::new()
+				.spawn(move || watch(&move || Ok(line.clone()), &presses, SOON))
+				.map(drop)
+		};
+		let mut button = Watched {
+			presses: pressed,
+			start: Some(Box::new(start)),
+			retry: SOON,
+		};
+		tokio::time::timeout(Duration::from_secs(5), button.pressed())
+			.await
+			.expect("a press once the watcher could be started");
+		assert_eq!(starts.load(Ordering::SeqCst), 3, "two failures and a start");
 	}
 
 	/// A line that reads what it is given, and then stays high.
@@ -426,93 +446,6 @@ mod tests {
 
 	fn high(count: usize) -> impl Iterator<Item = io::Result<bool>> {
 		std::iter::repeat_with(|| Ok(true)).take(count)
-	}
-
-	/// How long a read takes to be found pending, which the paused clock reaches by auto-advance.
-	async fn is_pending(button: &mut Polled<Script>) -> bool {
-		tokio::time::timeout(Duration::from_secs(1), button.pressed())
-			.await
-			.is_err()
-	}
-
-	#[tokio::test(start_paused = true)]
-	async fn a_press_is_found_once_the_line_has_stayed_low() {
-		let line = Script::new(high(5).chain(low(STABLE as usize)));
-		let mut button = Polled::new(line);
-		tokio::time::timeout(Duration::from_secs(1), button.pressed())
-			.await
-			.expect("pressed");
-	}
-
-	#[tokio::test(start_paused = true)]
-	async fn a_press_held_down_is_one_press() {
-		let line = Script::new(high(5).chain(low(200)));
-		let mut button = Polled::new(line);
-		button.pressed().await;
-		assert!(is_pending(&mut button).await, "a held button pressed again");
-	}
-
-	#[tokio::test(start_paused = true)]
-	async fn a_press_after_a_release_is_another() {
-		let line = Script::new(high(5).chain(low(10)).chain(high(10)).chain(low(10)));
-		let mut button = Polled::new(line);
-		button.pressed().await;
-		button.pressed().await;
-	}
-
-	#[tokio::test(start_paused = true)]
-	async fn bounce_is_not_a_press() {
-		let bounce = (0..20).flat_map(|_| low(STABLE as usize - 1).chain(high(1)));
-		let line = Script::new(high(5).chain(bounce));
-		let mut button = Polled::new(line);
-		assert!(is_pending(&mut button).await, "contact bounce was a press");
-	}
-
-	#[tokio::test(start_paused = true)]
-	async fn bounce_on_release_is_not_a_second_press() {
-		let bounce = (0..20).flat_map(|_| high(STABLE as usize - 1).chain(low(1)));
-		let line = Script::new(high(5).chain(low(10)).chain(bounce));
-		let mut button = Polled::new(line);
-		button.pressed().await;
-		assert!(
-			is_pending(&mut button).await,
-			"bounce on release was a press"
-		);
-	}
-
-	#[tokio::test(start_paused = true)]
-	async fn a_button_held_as_the_daemon_starts_is_not_a_press() {
-		let line = Script::new(low(50).chain(high(10)));
-		let mut button = Polled::new(line);
-		assert!(is_pending(&mut button).await);
-	}
-
-	#[tokio::test(start_paused = true)]
-	async fn a_line_that_cannot_be_read_is_retried() {
-		let failure = || Err(io::Error::other("no such line"));
-		let line = Script::new(
-			high(5)
-				.chain([failure(), failure(), failure()])
-				.chain(low(STABLE as usize)),
-		);
-		let mut button = Polled::new(line);
-		tokio::time::timeout(Duration::from_secs(1), button.pressed())
-			.await
-			.expect("pressed once the line could be read again");
-	}
-
-	#[tokio::test(start_paused = true)]
-	async fn a_failed_read_does_not_break_a_run_of_agreeing_reads() {
-		let line = Script::new(
-			high(5)
-				.chain(low(STABLE as usize - 1))
-				.chain([Err(io::Error::other("busy"))])
-				.chain(low(1)),
-		);
-		let mut button = Polled::new(line);
-		tokio::time::timeout(Duration::from_secs(1), button.pressed())
-			.await
-			.expect("pressed");
 	}
 
 	async fn lever_is_pending(line: Script) -> bool {

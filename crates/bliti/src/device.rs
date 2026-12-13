@@ -113,14 +113,8 @@ pub async fn run(
 		Arc::new(crate::facts::Facts::since_boot_read),
 	);
 	let _window = AbortOnDrop(tokio::spawn(bluetooth.clone().keep_window()).abort_handle());
-	let _button = AbortOnDrop(
-		tokio::spawn(
-			bluetooth
-				.clone()
-				.watch(crate::provision::button::watched_user()),
-		)
-		.abort_handle(),
-	);
+	let _button =
+		AbortOnDrop(tokio::spawn(bluetooth.clone().watch(crate::button::user())).abort_handle());
 
 	let sink = InboundSink::default();
 	// A legacy controller stops advertising the instant a client connects and does not resume by

@@ -14,12 +14,13 @@ use tokio::sync::mpsc;
 use super::{
 	Provisioner,
 	bootloader::{self, PAYLOAD, Spi},
-	button, led, name, session, socket,
+	led, name, session, socket,
 	step::registry,
 	store::Store,
 	window::{self, Air},
 };
 use crate::{
+	button,
 	device::{
 		server::{
 			ADVERTISE_SETTLE, Event, Events, advertisement, application, end_connections,

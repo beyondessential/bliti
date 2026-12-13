@@ -475,12 +475,13 @@ async fn the_stream_lists_acts_and_follows_changes() {
 	serving.abort();
 }
 
-/// The USER button opens a window while Bluetooth is off, and is not read while it is on (BTC).
+/// A press while Bluetooth is on is dropped rather than deferred: turning Bluetooth off does not
+/// then open a window, and only a press made while it is off does (BTC, "The window").
 #[tokio::test]
-async fn the_button_is_watched_only_while_bluetooth_is_off() {
+async fn a_press_while_bluetooth_is_on_is_dropped_not_deferred() {
 	let rig = Rig::new();
 	let bluetooth = rig.load();
-	let (button, presser) = crate::provision::button::Fake::new();
+	let (button, presser) = crate::button::Fake::new();
 	tokio::spawn(bluetooth.clone().watch(button));
 
 	presser.press();
@@ -488,24 +489,34 @@ async fn the_button_is_watched_only_while_bluetooth_is_off() {
 	assert_eq!(
 		bluetooth.state().window,
 		None,
-		"a press while on is not read"
+		"a press while on is ignored"
 	);
 
-	let _session = rig.controller.session();
+	let session = rig.controller.session();
 	// Dropping the acceptance is the device going away, as serving the stream does.
 	drop(
 		bluetooth
 			.ask("turn-off", &Peer::default())
 			.expect("accepted"),
 	);
-	presser.press();
-	tokio::time::timeout(Duration::from_secs(1), async {
-		while bluetooth.state().window.is_none() {
-			tokio::time::sleep(Duration::from_millis(10)).await;
-		}
+	drop(session);
+	until("turning off goes away and lets the slot go", || {
+		rig.controller.busy().is_none()
 	})
-	.await
-	.expect("a press while off opens a window");
+	.await;
+
+	tokio::time::sleep(Duration::from_millis(50)).await;
+	assert_eq!(
+		bluetooth.state().window,
+		None,
+		"the press made while Bluetooth was on does not open a window once it is off"
+	);
+
+	presser.press();
+	until("a press while off opens a window", || {
+		bluetooth.state().window.is_some()
+	})
+	.await;
 }
 
 /// A device whose Bluetooth is off still powers off for a low battery. While turning off is going
