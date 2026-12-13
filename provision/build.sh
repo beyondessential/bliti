@@ -245,6 +245,7 @@ install -D -m 644 "$repo/services/bliti-bluetooth-dropin.conf" \
 	"$software/etc/systemd/system/bluetooth.service.d/10-bliti.conf"
 install -D -m 644 "$repo/services/bliti-journald.conf" "$software/etc/systemd/journald.conf.d/10-bliti.conf"
 install -D -m 644 "$repo/services/bliti-daemon.env" "$software/etc/bliti/daemon.env"
+install -D -m 644 "$repo/services/bliti.pam" "$software/etc/pam.d/bliti"
 install -D -m 644 "$repo/services/bliti-iwd-dropin.conf" \
 	"$software/etc/systemd/system/iwd.service.d/10-bliti.conf"
 install -D -m 644 "$repo/services/bliti-hostapd@.service" "$software/etc/systemd/system/bliti-hostapd@.service"

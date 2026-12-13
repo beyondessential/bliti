@@ -119,6 +119,7 @@ To set the EEPROM up for each case below, bridge the ID WP pads and write it fro
 - [ ] With no network connected, `iwd` and `hostapd` are installed from the medium's `debs/`, and `dpkg -l iwd hostapd` in the disk's system shows both `ii` (verifies spec: PDSK, PMED)
 - [ ] Afterwards `iwd.service` is disabled and not masked, `hostapd.service` masked, and `wpa_supplicant.service` disabled; the disk's system carries `/etc/systemd/system/iwd.service.d/10-bliti.conf` and `/etc/systemd/system/bliti-hostapd@.service` (verifies spec: PDSK)
 - [ ] `/etc/bliti/daemon.env` on the disk passes `--network-backend stack --network /var/lib/bliti/network.json` (verifies spec: PDSK)
+- [ ] The disk's system carries `/etc/pam.d/bliti`, and on its first boot the app asks for the device password before a power act (verifies spec: PDSK, CPW)
 - [ ] A power cut while the packages install, then running the step again, finishes the install and the step reads `done` (verifies spec: PDSK, RUN)
 - [ ] On the provisioned Iti's first boot, the app offers network configuration and reports the board's radios, not "This device has no wireless radio" (verifies spec: PDSK, NET)
 - [ ] Run again with everything in place, it passes without writing (verifies spec: PDSK)

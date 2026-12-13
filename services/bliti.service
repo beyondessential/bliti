@@ -16,6 +16,11 @@ Requires=bluetooth.service
 # imaging, and after a board change; every later start reads the cache. The
 # derivation is memory-hard by design and wants 2 GiB, and the kernel kills it
 # rather than failing it if that is not there, so deliberately no MemoryMax.
+#
+# Device control and the network's secrets wait for the password of the control account (BLI-CPW):
+# by default the regular account with the lowest user ID, or the one `--control-account` names.
+# Checking it needs bliti.pam installed as /etc/pam.d/bliti.
+#
 # The options a deployment sets, such as --tailnet and --ping-default, come from the optional
 # environment file bliti-daemon.env beside this one, installed at /etc/bliti/daemon.env. A device with
 # none accepts any tailnet, since a device that accepts one refuses to start while signed in to another.

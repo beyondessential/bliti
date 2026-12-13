@@ -193,6 +193,7 @@ software=(
 	"etc/systemd/system/bluetooth.service.d/10-bliti.conf|$repo/services/bliti-bluetooth-dropin.conf|644"
 	"etc/systemd/journald.conf.d/10-bliti.conf|$repo/services/bliti-journald.conf|644"
 	"etc/bliti/daemon.env|$repo/services/bliti-daemon.env|644"
+	"etc/pam.d/bliti|$repo/services/bliti.pam|644"
 	"etc/systemd/system/iwd.service.d/10-bliti.conf|$repo/services/bliti-iwd-dropin.conf|644"
 	"etc/systemd/system/bliti-hostapd@.service|$repo/services/bliti-hostapd@.service|644"
 )

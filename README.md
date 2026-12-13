@@ -135,11 +135,15 @@ prefix and in any case.
 
 ## Development
 
-Building the daemon needs libdbus and, for the TPM board-ID source, tpm2-tss. On Debian and Ubuntu:
+Building the daemon needs libdbus, tpm2-tss for the TPM board-ID source, and the PAM headers and
+libclang for checking the control password. On Debian and Ubuntu:
 
 ```console
-$ sudo apt install libdbus-1-dev libtss2-dev
+$ sudo apt install libdbus-1-dev libtss2-dev libpam0g-dev libclang-dev
 ```
+
+The PAM feature is on by default too. A build without it cannot check the control password, so
+control fails closed on any device whose control account has one.
 
 The TPM feature is on by default, and deliberately: which board-ID sources a build can see decides
 which one wins the precedence, so a build without it derives a different secret on a board that has

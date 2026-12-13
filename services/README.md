@@ -1,6 +1,7 @@
 # Device-side requirements
 
 What a bliti device needs beyond the `bliti` binary: the systemd unit; the
+PAM service, `bliti.pam`, the control password is checked under; the
 bluetoothd configuration BLI-CHN's peripheral-only requirement calls for; for
 the network configuration module, the hostapd unit bliti drives and the iwd
 drop-in keeping iwd off the hotspot's interface; and on a device with a backup
@@ -25,6 +26,9 @@ a time.
 - **`bluez`** for bluetoothd, which the GATT server runs on. It has to be
   peripheral-only, which is what `bliti-bluetoothd.conf` and
   `bliti-bluetooth-dropin.conf` beside this file are for.
+- **`libpam0g`** and **`libpam-modules`** for checking the control password
+  through the system's own authentication, under `bliti.pam` beside this file.
+  Every Debian and Ubuntu image already carries both.
 
 ### For Tailscale
 

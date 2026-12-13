@@ -34,10 +34,12 @@ jobs:
       # bluer links the system libdbus, and the TPM board-ID backend links
       # tpm2-tss. Both are on by default, and the TPM one deliberately so: which
       # board-ID sources a build can see decides which presence token a board
-      # derives, so CI builds the same set the device does.
+      # derives, so CI builds the same set the device does. The control
+      # password is checked through PAM, whose bindings are generated against
+      # libpam's headers with libclang.
       - run: |
           sudo apt-get update
-          sudo apt-get install -y libdbus-1-dev libtss2-dev
+          sudo apt-get install -y libdbus-1-dev libtss2-dev libpam0g-dev libclang-dev
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: ci
@@ -56,7 +58,7 @@ jobs:
           rustup component add clippy
       - run: |
           sudo apt-get update
-          sudo apt-get install -y libdbus-1-dev libtss2-dev
+          sudo apt-get install -y libdbus-1-dev libtss2-dev libpam0g-dev libclang-dev
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: ci

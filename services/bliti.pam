@@ -1,0 +1,12 @@
+# Installs as /etc/pam.d/bliti.
+#
+# The PAM service the daemon checks the control password under (BLI-CPW). It
+# asks only the system's own authentication and account checks, so whatever the
+# image sets there, a failure delay or a lockout after repeated failures
+# included, governs the password as it governs a login. bliti adds no policy of
+# its own.
+#
+# Without this file PAM falls back to the `other` service, which on Debian and
+# Ubuntu denies everything, and every password is refused.
+@include common-auth
+@include common-account
