@@ -4,6 +4,7 @@
 //! Interim: replaced by installing from the apt repository (G5).
 
 use std::{
+	collections::HashSet,
 	fmt, fs, io,
 	os::unix::fs::PermissionsExt as _,
 	path::{Path, PathBuf},
@@ -30,10 +31,16 @@ mod network;
 const TREE: &str = "system";
 
 /// The service, under the root filesystem.
-const SERVICE: &str = "etc/systemd/system/bliti.service";
+const SERVICE: &str = "usr/lib/systemd/system/bliti.service";
 
 /// The link, under the root filesystem, that enables the service.
 const ENABLED: &str = "etc/systemd/system/multi-user.target.wants/bliti.service";
+
+/// The package the software is, as the apt repository carries it.
+const PACKAGE: &str = "bliti";
+
+/// The package manager's record of the paths the package installed, under the root filesystem.
+const PACKAGE_FILES: &str = "var/lib/dpkg/info/bliti.list";
 
 /// A file of the software: where it goes under the root filesystem, what it holds, and its permission
 /// bits.
@@ -88,7 +95,8 @@ impl Software {
 		blocking(move || {
 			let disk = single_disk(&*storage)?;
 			let root = open_root(&*storage, &luks, &disk, false)?;
-			Ok(lacks(root.path(), &files, &*installer))
+			let owned = owned(root.path())?;
+			Ok(lacks(root.path(), &files, &owned, &*installer))
 		})
 		.await
 	}
@@ -147,8 +155,9 @@ impl Step for Software {
 			if !root.join("etc").is_dir() {
 				return Err("the disk holds no root filesystem to install into".to_owned());
 			}
+			let owned = owned(root)?;
 			for file in files.iter() {
-				if lack(root, file).is_none() {
+				if lack(root, file, &owned).is_none() {
 					continue;
 				}
 				let place = root.join(&file.path);
@@ -170,7 +179,7 @@ impl Step for Software {
 			}
 			install_packages(root, &debs, &*installer)?;
 			set_units(root, &*installer)?;
-			let lacks = lacks(root, &files, &*installer);
+			let lacks = lacks(root, &files, &owned, &*installer);
 			if lacks.is_empty() {
 				Ok(())
 			} else {
@@ -251,25 +260,48 @@ fn install_packages(root: &Path, debs: &Path, installer: &dyn Installer) -> Resu
 	installer.install(root, debs, &names)
 }
 
-/// A phrase for each file the root filesystem at `root` does not hold as `files` has it, for the
-/// service where it is not enabled, for each package the network configuration needs that is not
-/// installed, and for each unit not in its state.
-fn lacks(root: &Path, files: &[File], installer: &dyn Installer) -> Vec<String> {
+/// The paths, under the root filesystem at `root`, the package installed, where its system holds any
+/// of it: files there are the package manager's to replace, not the step's.
+// spec: PDSK#installing-the-itis-software
+fn owned(root: &Path) -> Result<HashSet<PathBuf>, String> {
+	if !Status::read(root)?.present(PACKAGE) {
+		return Ok(HashSet::new());
+	}
+	let list = fs::read_to_string(root.join(PACKAGE_FILES))
+		.map_err(|err| format!("cannot read the files the {PACKAGE} package installed: {err}"))?;
+	Ok(list
+		.lines()
+		.filter_map(|line| Path::new(line).strip_prefix("/").ok())
+		.map(Path::to_owned)
+		.collect())
+}
+
+/// A phrase for each file the root filesystem at `root` does not hold as `files` has it, leaving
+/// the content and mode of those at the paths in `owned` to the package, for the service where it
+/// is not enabled, for each package the network configuration needs that is not installed, and for
+/// each unit not in its state.
+fn lacks(
+	root: &Path,
+	files: &[File],
+	owned: &HashSet<PathBuf>,
+	installer: &dyn Installer,
+) -> Vec<String> {
 	let packages = match Status::read(root) {
 		Ok(status) => status.lacks(),
 		Err(why) => vec![why],
 	};
 	files
 		.iter()
-		.filter_map(|file| lack(root, file))
+		.filter_map(|file| lack(root, file, owned))
 		.chain(unenabled(root))
 		.chain(packages)
 		.chain(unset(root, installer))
 		.collect()
 }
 
-/// What the root filesystem at `root` lacks of `file`, if anything.
-fn lack(root: &Path, file: &File) -> Option<String> {
+/// What the root filesystem at `root` lacks of `file`, if anything. A file at a path in `owned` need
+/// only be there.
+fn lack(root: &Path, file: &File, owned: &HashSet<PathBuf>) -> Option<String> {
 	let place = root.join(&file.path);
 	let shown = shown(&place, root);
 	let meta = match fs::symlink_metadata(&place) {
@@ -281,6 +313,9 @@ fn lack(root: &Path, file: &File) -> Option<String> {
 	};
 	if !meta.is_file() {
 		return Some(format!("{shown} is not a file"));
+	}
+	if owned.contains(&file.path) {
+		return None;
 	}
 	match read(&place) {
 		Ok(Some(held)) if held != file.content => Some(format!("{shown} differs")),

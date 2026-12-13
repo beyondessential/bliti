@@ -16,6 +16,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref || github.run_id }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 # Cache strategy (the `with:` on every rust-cache step below):
 #   - shared-key: every job builds the same workspace, so they share one cache
 #     rather than a cache each.
@@ -91,10 +94,30 @@ jobs:
         run: npx playwright test
         working-directory: crates/bliti-web/app
 
+  # The package a tag publishes (release.yml), built and checked on every change so that a break in
+  # it shows before a release does. On an arm64 runner, as the device is, so the check installs it
+  # natively.
+  package:
+    name: Debian package
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          # The build mounts the checkout into its container.
+          persist-credentials: false
+      # The same action release.yml builds with, and the cache this writes from main is the one a
+      # tag's build reads.
+      - uses: ./.github/actions/build-deb
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: bliti-deb
+          path: target/deb/bliti_*_arm64.deb
+          if-no-files-found: error
+
   tests-pass:
     if: always()
     name: Tests pass
-    needs: [test, clippy, web]
+    needs: [test, clippy, web, package]
     runs-on: ubuntu-latest
     steps:
       - uses: re-actors/alls-green@release/v1

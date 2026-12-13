@@ -17,6 +17,6 @@ if systemctl --quiet is-failed bliti-provision-medium.service; then
 	journalctl --boot --no-pager --output=cat --unit=bliti-provision-medium.service | tail -n 20
 fi
 
-/usr/local/bin/bliti provision
+/usr/bin/bliti provision
 cd /root || cd /
 exec /bin/bash --login

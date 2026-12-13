@@ -1,4 +1,4 @@
-# Install to /etc/systemd/system/bliti-hostapd@.service, and do not enable it.
+# Never enabled.
 #
 # Runs hostapd for the hotspot on the configuration bliti renders to
 # /run/bliti/hostapd/<interface>.conf, one instance per access point interface:

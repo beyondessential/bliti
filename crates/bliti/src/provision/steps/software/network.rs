@@ -22,8 +22,26 @@ const STATUS: &str = "var/lib/dpkg/status";
 /// filesystem.
 const JOURNAL: &str = "var/lib/dpkg/updates";
 
-/// The status of a package that is wholly installed.
-const INSTALLED: &str = "install ok installed";
+/// Whether a package with the status `status`, dpkg's "want flag state", is wholly installed,
+/// whatever is wanted of it, as a held package is.
+fn wholly(status: &str) -> bool {
+	status.split_whitespace().skip(1).eq(["ok", "installed"])
+}
+
+/// Whether a package with the status `status` is installed, wholly or in part, as it is from the
+/// moment its files are unpacked until it is removed.
+fn present(status: &str) -> bool {
+	!matches!(
+		status.split_whitespace().nth(2),
+		None | Some("not-installed" | "config-files")
+	)
+}
+
+/// How much of a package with the status `status` is installed, to keep the most installed of the
+/// architectures recorded for it.
+fn rank(status: &str) -> u8 {
+	u8::from(present(status)) + u8::from(wholly(status))
+}
 
 /// What a unit's state is to be in the system on the disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,7 +115,7 @@ pub trait Installer: Send + Sync {
 
 /// The package database of the system at a root filesystem.
 pub struct Status {
-	/// Each package's status, an installed one where several architectures of it are recorded.
+	/// Each package's status, the most installed where several architectures of it are recorded.
 	held: HashMap<String, String>,
 	/// Whether the package manager stopped with changes journalled and not yet in the database.
 	interrupted: bool,
@@ -119,7 +137,7 @@ impl Status {
 			let (Some(package), Some(status)) = (field("Package"), field("Status")) else {
 				continue;
 			};
-			if held.get(package).is_none_or(|had| had != INSTALLED) {
+			if held.get(package).is_none_or(|had| rank(had) < rank(status)) {
 				held.insert(package.to_owned(), status.to_owned());
 			}
 		}
@@ -141,9 +159,12 @@ impl Status {
 
 	/// Whether `package` is wholly installed.
 	pub fn installed(&self, package: &str) -> bool {
-		self.held
-			.get(package)
-			.is_some_and(|status| status == INSTALLED)
+		self.held.get(package).is_some_and(|status| wholly(status))
+	}
+
+	/// Whether any of `package` is installed, wholly or in part.
+	pub fn present(&self, package: &str) -> bool {
+		self.held.get(package).is_some_and(|status| present(status))
 	}
 
 	/// A phrase for each of the packages the network configuration needs that is not wholly
@@ -159,7 +180,7 @@ impl Status {
 					.iter()
 					.filter_map(|package| match self.held.get(*package) {
 						None => Some(format!("{package} is not installed")),
-						Some(status) if status == INSTALLED => None,
+						Some(status) if wholly(status) => None,
 						Some(status) => {
 							Some(format!("{package} is not wholly installed ({status})"))
 						}

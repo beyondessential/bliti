@@ -10,7 +10,7 @@ use crate::provision::{fake_system::Bench, steps::testing::Rig};
 
 /// The software the medium carries in the tests: a path under the tree, what it holds, its mode.
 const SOFTWARE: [(&str, &[u8], u32); 3] = [
-	("usr/local/bin/bliti", b"the daemon", 0o755),
+	("usr/bin/bliti", b"the daemon", 0o755),
 	(SERVICE, b"[Unit]\n", 0o644),
 	("etc/bliti/daemon.env", b"BLITI_DAEMON_ARGS=\n", 0o644),
 ];
@@ -255,7 +255,7 @@ fn assert_installed(bench: &Disk) {
 	}
 	assert_eq!(
 		fs::read_link(bench.root.join(ENABLED)).unwrap(),
-		Path::new("/etc/systemd/system/bliti.service")
+		Path::new("/usr/lib/systemd/system/bliti.service")
 	);
 }
 
@@ -296,7 +296,7 @@ async fn a_file_that_differs_or_has_another_mode_is_not_done() {
 
 	let bench = system();
 	installed(&bench);
-	let binary = bench.root.join("usr/local/bin/bliti");
+	let binary = bench.root.join("usr/bin/bliti");
 	fs::set_permissions(&binary, Permissions::from_mode(0o644)).unwrap();
 	let done = step(&bench).done().await;
 	assert_eq!(done.state, DoneState::NotDone);
@@ -389,7 +389,7 @@ async fn the_software_is_installed_with_its_modes_and_enabled_and_nothing_is_lef
 	let state = bench.state.lock().unwrap();
 	assert_eq!((state.mounts, state.mappings), (0, 0));
 	drop(state);
-	let litter: Vec<_> = fs::read_dir(bench.root.join("etc/systemd/system"))
+	let litter: Vec<_> = fs::read_dir(bench.root.join("usr/lib/systemd/system"))
 		.unwrap()
 		.map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
 		.filter(|name| name.starts_with('.'))
@@ -405,13 +405,18 @@ async fn a_file_added_to_the_medium_is_installed_with_no_change_to_the_step() {
 		&bench
 			.images
 			.join(TREE)
-			.join("etc/systemd/journald.conf.d/10-bliti.conf"),
+			.join("usr/lib/systemd/journald.conf.d/10-bliti.conf"),
 		b"[Journal]\n",
 		0o644,
 	);
 	assert_eq!(ran(&bench).await.state, StepState::Passed);
 	assert_eq!(
-		fs::read(bench.root.join("etc/systemd/journald.conf.d/10-bliti.conf")).unwrap(),
+		fs::read(
+			bench
+				.root
+				.join("usr/lib/systemd/journald.conf.d/10-bliti.conf")
+		)
+		.unwrap(),
 		b"[Journal]\n"
 	);
 }
@@ -423,7 +428,7 @@ async fn a_file_that_differs_a_wrong_mode_and_a_wrong_link_are_replaced() {
 	installed(&bench);
 	fs::write(bench.root.join(SERVICE), b"an older unit").unwrap();
 	fs::set_permissions(
-		bench.root.join("usr/local/bin/bliti"),
+		bench.root.join("usr/bin/bliti"),
 		Permissions::from_mode(0o600),
 	)
 	.unwrap();
@@ -440,7 +445,8 @@ async fn a_system_already_holding_the_software_is_left_unwritten() {
 	let bench = system();
 	installed(&bench);
 	let dirs = [
-		bench.root.join("usr/local/bin"),
+		bench.root.join("usr/bin"),
+		bench.root.join("usr/lib/systemd/system"),
 		bench.root.join("etc/systemd/system"),
 		bench
 			.root
@@ -455,6 +461,155 @@ async fn a_system_already_holding_the_software_is_left_unwritten() {
 		fs::set_permissions(dir, Permissions::from_mode(0o755)).unwrap();
 	}
 	assert_eq!(report.state, StepState::Passed, "{:?}", report.reason);
+	assert_eq!(bench.calls(), []);
+}
+
+/// Record the bliti package in the bench's root filesystem with `status`, as having installed the
+/// binary and the service, and put a newer binary in place, as an upgrade from the apt repository
+/// leaves it.
+fn upgraded(bench: &Disk, status: &str) {
+	set_status(&bench.root, PACKAGE, status);
+	let list = bench.root.join(PACKAGE_FILES);
+	fs::create_dir_all(list.parent().unwrap()).unwrap();
+	fs::write(
+		list,
+		format!("/.\n/usr\n/usr/bin\n/usr/bin/bliti\n/{SERVICE}\n"),
+	)
+	.unwrap();
+	write(&bench.root.join("usr/bin/bliti"), b"a newer daemon", 0o755);
+}
+
+// spec: PDSK#installing-the-itis-software
+#[tokio::test]
+async fn files_the_installed_package_owns_are_done_and_left_unwritten() {
+	// Held, and interrupted mid-upgrade with the newer files unpacked, as well as wholly installed.
+	for status in [
+		INSTALLED,
+		"hold ok installed",
+		"install ok unpacked",
+		"install ok half-configured",
+	] {
+		let bench = system();
+		installed(&bench);
+		upgraded(&bench, status);
+		let binary = bench.root.join("usr/bin/bliti");
+		fs::set_permissions(&binary, Permissions::from_mode(0o750)).unwrap();
+		let done = step(&bench).done().await;
+		assert_eq!(done.state, DoneState::Done, "{status}: {:?}", done.why);
+
+		fs::write(bench.root.join("etc/bliti/daemon.env"), b"other options").unwrap();
+		let report = ran(&bench).await;
+		assert_eq!(
+			report.state,
+			StepState::Passed,
+			"{status}: {:?}",
+			report.reason
+		);
+		assert_eq!(fs::read(&binary).unwrap(), b"a newer daemon", "{status}");
+		assert_eq!(mode(&binary), 0o750, "{status}");
+		assert_eq!(
+			fs::read(bench.root.join("etc/bliti/daemon.env")).unwrap(),
+			b"BLITI_DAEMON_ARGS=\n",
+			"{status}"
+		);
+	}
+}
+
+// spec: PDSK#installing-the-itis-software
+#[tokio::test]
+async fn a_file_not_among_the_installed_package_s_is_still_the_medium_s() {
+	let bench = system();
+	installed(&bench);
+	upgraded(&bench, INSTALLED);
+	fs::write(bench.root.join("etc/bliti/daemon.env"), b"other options").unwrap();
+	let done = step(&bench).done().await;
+	assert_eq!(done.state, DoneState::NotDone);
+	assert_eq!(done.why.unwrap(), "/etc/bliti/daemon.env differs");
+}
+
+// spec: PDSK#installing-the-itis-software
+#[tokio::test]
+async fn a_file_missing_from_the_installed_package_is_not_done_and_is_installed() {
+	let bench = system();
+	installed(&bench);
+	upgraded(&bench, INSTALLED);
+	fs::remove_file(bench.root.join(SERVICE)).unwrap();
+	let done = step(&bench).done().await;
+	assert_eq!(done.state, DoneState::NotDone);
+	assert!(done.why.unwrap().contains("bliti.service is missing"));
+
+	let report = ran(&bench).await;
+	assert_eq!(report.state, StepState::Passed, "{:?}", report.reason);
+	assert_eq!(fs::read(bench.root.join(SERVICE)).unwrap(), b"[Unit]\n");
+	assert_eq!(
+		fs::read(bench.root.join("usr/bin/bliti")).unwrap(),
+		b"a newer daemon"
+	);
+}
+
+// spec: PDSK#installing-the-itis-software
+#[tokio::test]
+async fn a_removed_package_leaves_its_files_to_the_medium() {
+	let bench = system();
+	installed(&bench);
+	upgraded(&bench, "deinstall ok config-files");
+	let done = step(&bench).done().await;
+	assert_eq!(done.state, DoneState::NotDone);
+	assert_eq!(done.why.unwrap(), "/usr/bin/bliti differs");
+
+	let report = ran(&bench).await;
+	assert_eq!(report.state, StepState::Passed, "{:?}", report.reason);
+	assert_installed(&bench);
+}
+
+// spec: PDSK#installing-the-itis-software
+#[tokio::test]
+async fn an_installed_package_whose_files_cannot_be_read_is_unknown_and_fails_the_step() {
+	let bench = system();
+	installed(&bench);
+	upgraded(&bench, INSTALLED);
+	fs::remove_file(bench.root.join(PACKAGE_FILES)).unwrap();
+	let done = step(&bench).done().await;
+	assert_eq!(done.state, DoneState::Unknown);
+	assert!(
+		done.why
+			.unwrap()
+			.contains("files the bliti package installed")
+	);
+
+	let report = ran(&bench).await;
+	assert_eq!(report.state, StepState::Failed);
+	assert!(
+		report
+			.reason
+			.unwrap()
+			.contains("files the bliti package installed")
+	);
+	assert_eq!(
+		fs::read(bench.root.join("usr/bin/bliti")).unwrap(),
+		b"a newer daemon"
+	);
+	assert_eq!(bench.calls(), []);
+}
+
+// spec: PDSK#installing-the-itis-software
+#[tokio::test]
+async fn a_package_database_that_cannot_be_read_is_unknown_and_fails_the_step() {
+	let bench = system();
+	installed(&bench);
+	upgraded(&bench, INSTALLED);
+	fs::remove_file(bench.root.join("var/lib/dpkg/status")).unwrap();
+	let done = step(&bench).done().await;
+	assert_eq!(done.state, DoneState::Unknown);
+	assert!(done.why.unwrap().contains("package database"));
+
+	let report = ran(&bench).await;
+	assert_eq!(report.state, StepState::Failed);
+	assert!(report.reason.unwrap().contains("package database"));
+	assert_eq!(
+		fs::read(bench.root.join("usr/bin/bliti")).unwrap(),
+		b"a newer daemon"
+	);
 	assert_eq!(bench.calls(), []);
 }
 
@@ -489,7 +644,7 @@ async fn a_file_that_cannot_be_written_fails_the_step_saying_which() {
 	assert_eq!(report.state, StepState::Failed);
 	let reason = report.reason.unwrap();
 	assert!(
-		reason.contains("cannot write /etc/systemd/system/bliti.service"),
+		reason.contains("cannot write /usr/lib/systemd/system/bliti.service"),
 		"{reason}"
 	);
 }

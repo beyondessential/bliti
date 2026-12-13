@@ -9,3 +9,6 @@ playwright-report/
 # it. The wire oracle's generator lives in bliti-core and changes, so a case worth keeping is
 # written to its corpus as JSON instead (see crates/bliti-wire-compat/corpus).
 *.proptest-regressions
+
+# release-plz writes it for the release pull request body; it is not kept in the tree.
+CHANGELOG.md

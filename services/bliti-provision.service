@@ -18,7 +18,7 @@ EnvironmentFile=/etc/bliti/provision.env
 # The image's manifest (PMED), whose BUILT is when the image was built, which a client refuses a
 # medium by (PRS).
 EnvironmentFile=/usr/share/bliti/provision/manifest
-ExecStart=/usr/local/bin/bliti provision-mode $BLITI_PROVISION_ARGS --image-built $BUILT
+ExecStart=/usr/bin/bliti provision-mode $BLITI_PROVISION_ARGS --image-built $BUILT
 Restart=always
 RestartSec=10s
 

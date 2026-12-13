@@ -54,17 +54,17 @@ build: build-wasm
 deploy url *flags: build
 	cd {{web-app}} && node deploy.js {{url}} {{flags}}
 
-# Builds in a container with the libraries the daemon links (crates/bliti/Containerfile), under
-# podman or docker, whichever is present; CONTAINER_ENGINE picks one. The binary is
-# target/device/aarch64-unknown-linux-gnu/release/bliti.
-#
-# Build the daemon for a 64-bit Arm device.
-build-device:
+# Run a command in the container the daemon builds in (crates/bliti/Containerfile), with Ubuntu's own
+# arm64 builds of the libraries it links, under podman or docker, whichever is present;
+# CONTAINER_ENGINE picks one. The checkout is the container's working directory.
+[private]
+in-device-container +command:
 	#!/usr/bin/env bash
 	set -euo pipefail
+	set -- {{command}}
 	engine=${CONTAINER_ENGINE:-$(command -v podman || command -v docker || true)}
 	if [[ -z $engine ]]; then
-		echo "build-device needs podman or docker" >&2
+		echo "the device build needs podman or docker" >&2
 		exit 1
 	fi
 	image=bliti-build-device
@@ -91,13 +91,41 @@ build-device:
 		-v "$PWD:/bliti:z" -w /bliti \
 		-v "$registry" \
 		-e BLITI_BUILD -e CARGO_TARGET_DIR=target/device \
-		"$image" cargo build --release --locked --target aarch64-unknown-linux-gnu -p bliti
+		"$image" "$@"
 
-# Build the daemon, install it on a device as the one its service runs, and restart it.
+# The binary is target/device/aarch64-unknown-linux-gnu/<profile>/bliti: the release profile for a
+# development build, dist for what the package ships.
+#
+# Build the daemon for a 64-bit Arm device.
+build-device profile="release":
+	just in-device-container cargo build --profile {{profile}} --locked --target aarch64-unknown-linux-gnu -p bliti
+
+# Writes target/deb/bliti_<version>_arm64.deb, built from the dist profile as a published version is.
+#
+# Build the bliti Debian package (PKG).
+deb: (build-device "dist")
+	rm -rf target/deb
+	just in-device-container packaging/deb/build.sh target/device/aarch64-unknown-linux-gnu/dist/bliti target/deb
+
+# Needs an arm64 host, or qemu-user registered with binfmt_misc, to run the arm64 image it installs in.
+#
+# Install the package in a fresh Ubuntu image, upgrade and remove it, and check what each did.
+deb-test: deb
+	packaging/deb/test.sh target/deb/bliti_*_arm64.deb
+
+# Needs nothing but bash.
+#
+# Check that services/read-files passes the layout and refuses rows the builders must not act on.
+read-files-test:
+	services/read-files-test.sh
+
+# Build the daemon, install it on a device at /usr/bin/bliti, where the package lays it out, and
+# restart it.
 install-device host: build-device
 	ssh {{host}} 'cat >/tmp/bliti-new' <target/device/aarch64-unknown-linux-gnu/release/bliti
-	ssh {{host}} 'set -e; sudo -n systemctl stop bliti; \
-		sudo -n install -m755 /tmp/bliti-new /usr/local/bin/bliti; rm -f /tmp/bliti-new; \
+	ssh {{host}} 'set -e; \
+		sudo -n systemctl stop bliti; \
+		sudo -n install -m755 /tmp/bliti-new /usr/bin/bliti; rm -f /tmp/bliti-new; \
 		sudo -n systemctl start bliti'
 
 hat-out := justfile_directory() / "target/hat"

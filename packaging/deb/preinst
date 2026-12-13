@@ -1,0 +1,23 @@
+#!/bin/sh
+# Records what the files that configure another service hold before this version unpacks, for
+# postinst to restart a service whose file it changes or adds (PKG).
+# spec: PKG#installing-upgrading-and-removing
+set -e
+
+# Each line a path and the service a change to it restarts, filled in when the package is built.
+watched= # @WATCHED@
+
+state=/run/bliti-package
+
+case "$1" in
+install | upgrade)
+	rm -rf "$state"
+	mkdir -p "$state"
+	echo "$watched" | while read -r path _; do
+		[ -n "$path" ] || continue
+		if [ -e "$path" ]; then
+			sha256sum "$path"
+		fi
+	done >"$state/before"
+	;;
+esac

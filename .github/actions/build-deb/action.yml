@@ -1,0 +1,46 @@
+name: Build the Debian package
+description: >-
+  Build the bliti package for arm64 into target/deb and check it installs, on an arm64 runner.
+
+runs:
+  using: composite
+  steps:
+    # A directory the cache can hold, rather than the podman volume a build uses by default.
+    - shell: bash
+      run: echo "BLITI_DEVICE_CARGO=$GITHUB_WORKSPACE/target/device-cargo" >> "$GITHUB_ENV"
+    - name: Install host tools
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends just
+    # The daemon's crate registry and target directory, restored on every run and saved only from
+    # main, as ci.yml's caches are, so a pull request and a tag read main's and write none of their
+    # own. The key is computed once here, so restore and save cannot drift apart.
+    - id: key
+      shell: bash
+      run: echo "inputs=${{ hashFiles('Cargo.lock', 'crates/bliti/Containerfile') }}" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache/restore@v6.1.0
+      with:
+        path: |
+          target/device-cargo
+          target/device
+        key: package-device-${{ steps.key.outputs.inputs }}-${{ github.sha }}
+        restore-keys: |
+          package-device-${{ steps.key.outputs.inputs }}-
+          package-device-
+    - name: Build
+      shell: bash
+      run: just deb
+    - if: github.ref == 'refs/heads/main'
+      uses: actions/cache/save@v6.1.0
+      with:
+        path: |
+          target/device-cargo
+          target/device
+        key: package-device-${{ steps.key.outputs.inputs }}-${{ github.sha }}
+    - name: Test the layout reader
+      shell: bash
+      run: services/read-files-test.sh
+    - name: Test
+      shell: bash
+      run: packaging/deb/test.sh target/deb/bliti_*_arm64.deb
