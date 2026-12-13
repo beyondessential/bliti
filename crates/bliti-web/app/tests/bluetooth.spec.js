@@ -173,6 +173,9 @@ test.describe('when the device goes off the air', () => {
 
 	test('a reboot while Bluetooth is off does not reconnect, and says the button is needed', async ({ page }) => {
 		await openChannel(page, bluetooth('off'), windowLeft(1))
+		// Wait for the application to have taken the feed in: whether a reboot leaves the device off
+		// the air is read from the device's reported Bluetooth, which only a rendered batch has set.
+		await expect(notice(page)).toBeVisible()
 		await emit(page, message({ type: 'going-away', act: 'reboot', cause: 'manual-control' }))
 		await expect(page.getByRole('status')).toHaveText('Rebooting…')
 		await closeChannel(page)
