@@ -45,6 +45,8 @@ The application MUST render in this order:
 
 The application MUST NOT give an entry it renders within another's reveal a tile of its own.
 
+The application MUST NOT render `control-protection` in the device view.
+
 The application MUST NOT reorder by the `status` trait.
 
 The application MUST supply its own wording for every catalogue name, trait, distinguishing trait value and unit it recognises, and MUST choose for itself how to write a unit and the magnitude to show a value at.

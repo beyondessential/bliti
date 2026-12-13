@@ -29,7 +29,7 @@ A device MUST answer `power` with `acts`, carrying as `acts` an array of the act
 
 A client MUST ask for an act by sending `act` on the power stream, carrying as `ACT` a critical member naming the act.
 
-A device MUST answer every `act` exactly once, with `accepted` where it will carry the act out, and otherwise with `cannot-act` of [MSG](../messages.md).
+A device MUST answer every `act` exactly once: with `locked` where the channel is not unlocked under [CPW](password.md), with `accepted` where it will carry the act out, and otherwise with `cannot-act` of [MSG](../messages.md).
 
 A device MUST refuse an act it did not list, at `$['act']`, and every act asked for once it has accepted one or begun a shutdown under [LOW](../battery/shutdown.md), until it has failed to carry that one out, at `$`.
 
@@ -56,7 +56,7 @@ A device MUST end every connection once it has sent `going-away` on each, and MU
 
 A device MUST end every connection and carry the act out even where it cannot send `going-away` on some channel.
 
-A device MUST log every act asked for, with whether it was accepted, and the `name` and `version` the asking client gave in its `hello`.
+A device MUST log every act asked for, with how it was answered, and the `name` and `version` the asking client gave in its `hello`.
 
 A device MUST log an act it accepted and then failed to carry out, with the reason it failed.
 
@@ -75,4 +75,5 @@ A device MUST log an act it accepted and then failed to carry out, with the reas
 | `act` | client | the power stream | `ACT` |
 | `accepted` | device | the power stream | nothing beyond `type` |
 | `cannot-act` | device | the power stream | as [MSG](../messages.md) has it |
+| `locked` | device | the power stream | as [CPW](password.md) has it |
 | `going-away` | device | the `default` feed | `act`, `cause` |

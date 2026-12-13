@@ -84,6 +84,8 @@ Where the session ends while the channel stays open, the application MUST say so
 
 The application MUST propose a change as soon as the operator makes it, as each simple network screen has it, and MUST NOT ask the operator to confirm or keep it.
 
+Where [WEB](../web-app.md#the-device-password) has the application ask for the device password before proposing a change, it MUST ask beneath the control the operator changed, MUST show the control as the operator left it while it asks, and MUST return the control to the configuration the device holds where they cancel.
+
 The application MUST show that it is applying from proposing a change until the device reports its outcome as `applied` or `failed`, and MUST NOT offer to cancel it.
 
 The application MUST then show the failure of a change that failed, as each simple network screen has it.

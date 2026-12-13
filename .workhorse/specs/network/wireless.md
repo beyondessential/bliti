@@ -36,6 +36,8 @@ A `wireless` candidate of [LINK](attachment.md) names a network to join and carr
 
 Every member a method uses is required, except `anonymous-identity` and `client-key-passphrase`.
 
+A device withholds `passphrase`, `password`, `client-key` and `client-key-passphrase` from a channel that is not unlocked, as the secrets of [NET](overview.md).
+
 A device MUST treat an enterprise candidate carrying a member its method does not use as invalid.
 
 ## Choosing bands

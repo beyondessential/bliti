@@ -30,6 +30,8 @@ Otherwise, the application MUST take its stage from the outcome the device repor
 
 The application MUST enter applying on apply, MUST take its stage from the `state` that follows the device sending the proposal back, and MUST enter errored where the device refuses the proposal.
 
+Where [WEB](../web-app.md#the-device-password) has the application ask for the device password before proposing, it MUST ask beside apply, staying in the stage it was in with the operator's edits, and MUST return to that stage where the device answers the proposal with `locked`.
+
 The application MUST fill the fields with the configuration the device holds when a session opens, on reset, and with each configuration the device sends while watching, and MUST keep the document it proposed in them after apply.
 
 The application MUST NOT let the operator edit a field while a proposal is being verified.

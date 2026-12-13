@@ -63,7 +63,7 @@ A device that does not run Tailscale MUST NOT list any act but `netcheck`.
 
 A client MUST ask for an act by sending `tailscale-act` on the Tailscale stream, carrying as `ACT` a critical member naming the act, and the act's own parameters.
 
-A device MUST answer every `tailscale-act` exactly once, with `cannot-act` of [MSG](../messages.md) where it will not carry the act out, and otherwise with `tailscale-accepted`.
+A device MUST answer every `tailscale-act` exactly once: with `locked` where it names `sign-in`, `turn-on`, `turn-off` or `log-out` and the channel is not unlocked under [CPW](password.md), with `cannot-act` of [MSG](../messages.md) where it will not carry the act out, and otherwise with `tailscale-accepted`.
 
 A device MUST refuse an act it did not list, at `$['act']`.
 
@@ -211,7 +211,7 @@ A device MUST send `tailscale-failed` where `PEER` names no machine on its tailn
 
 ## Logging
 
-A device MUST log every act asked for, with whether it was accepted, and the `name` and `version` the asking client gave in its `hello`.
+A device MUST log every act asked for, with how it was answered, and the `name` and `version` the asking client gave in its `hello`.
 
 A device MUST log an act it accepted and did not carry out, with the reason it failed.
 
@@ -227,3 +227,4 @@ A device MUST log an act it accepted and did not carry out, with the reason it f
 | `tailscale-result` | device | the Tailscale stream | `result` |
 | `tailscale-failed` | device | the Tailscale stream | `reason` |
 | `cannot-act` | device | the Tailscale stream | as [MSG](../messages.md) has it |
+| `locked` | device | the Tailscale stream | as [CPW](password.md) has it |

@@ -188,6 +188,7 @@ Where the hardware is fitted and a precondition for measuring it was not met, a 
 | `os` | `text` | `short` | the operating system and its version |
 | `kernel` | `text` | — | the kernel version |
 | `last-boot` | `datetime` | — | the instant the device booted |
+| `control-protection` | `text` | — | whether control needs the control password, `password`, or is open to every channel, `open`, as [CPW](control/password.md) decides it |
 | `network-address` | `ipv4`, `ipv6` | `interface` | one entry per address held |
 | `wired-carrier` | `boolean` | `interface` | whether a wired interface has carrier, as [LINK](network/attachment.md) has it: `true` where a cable is plugged in and the link is up |
 | `wireless-network` | `text` | `interface`, `security`, `channel` | the wireless network an interface is joined to |

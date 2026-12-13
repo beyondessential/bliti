@@ -62,7 +62,7 @@ Alongside `document`, `curves` MUST carry as `lasts` how long a full charge last
 
 A client MUST ask to load a document by sending `load` on the curve stream, carrying the document as `document`, and MUST ask to reset by sending `reset`.
 
-A device MUST answer every `load` and `reset` exactly once, with `accepted` where it has done what was asked, and otherwise with `cannot-configure` for a `load` and `cannot-act` for a `reset`, as [MSG](../messages.md) has them.
+A device MUST answer every `load` and `reset` exactly once: with `locked` where the channel is not unlocked under [CPW](../control/password.md), with `accepted` where it has done what was asked, and otherwise with `cannot-configure` for a `load` and `cannot-act` for a `reset`, as [MSG](../messages.md) has them.
 
 A device that manages no backup supply MUST refuse every `load` and `reset`.
 
@@ -72,7 +72,7 @@ A device MUST send `curves` on every open curve stream each time its curve docum
 
 A device MUST serve any number of curve streams at once, on one channel or across several.
 
-A device MUST log every `load` and `reset` asked for, with whether it was accepted, and the `name` and `version` the asking client gave in its `hello`.
+A device MUST log every `load` and `reset` asked for, with how it was answered, and the `name` and `version` the asking client gave in its `hello`.
 
 > [!NOTE]
 > A device that has answered `curve` has shown it knows the stream, so `load` and `reset` need no critical member to keep an older device from passing over them.
@@ -96,3 +96,4 @@ A device MUST log every load and reset made from its command line, and MUST repo
 | `accepted` | device | the curve stream | nothing beyond `type` |
 | `cannot-configure` | device | the curve stream | as [MSG](../messages.md) has it |
 | `cannot-act` | device | the curve stream | as [MSG](../messages.md) has it |
+| `locked` | device | the curve stream | as [CPW](../control/password.md) has it |

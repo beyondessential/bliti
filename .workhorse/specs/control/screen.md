@@ -15,6 +15,8 @@ The application MUST title the screen Power and battery, and MUST carry that tit
 
 The application MUST hold the screen's sections in the order power, battery.
 
+Where the device reports `control-protection` as `open`, as in [NFO](../device-info.md), the application MUST say above the sections that control is not password-protected.
+
 The application MUST open a power stream and a curve stream when the operator opens the screen, and MUST close both when they leave.
 
 > [!NOTE]

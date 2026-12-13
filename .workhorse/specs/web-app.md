@@ -149,6 +149,44 @@ Where the browser cannot reach the device again without the chooser, the applica
 > [!NOTE]
 > A phone may end the Bluetooth link of a browser it has put in the background, and a page cannot hold it open. A browser that froze the page may end it only as the page comes back, which is why a drop just after the page is shown counts too. Without this, a technician who steps into another app and back would meet a lost device.
 
+## The device password
+
+The application MUST ask for the device password where the operator does something the channel must be unlocked for under [CPW](control/password.md), at the place they do it, and nowhere else.
+
+The application MUST ask only where the device reports `control-protection` as `password`, as in [NFO](device-info.md), and the channel is not unlocked, or where the device has answered with `locked`.
+
+Where what the operator does is confirmed, the application MUST ask within the confirmation, so that confirming and giving the password are one step.
+
+Otherwise, the application MUST ask beneath the control the operator used, where the screen would show a confirmation, offering to go ahead in the words of that control, and to cancel.
+
+The application MUST unlock the channel with the password given, and MUST then carry on with what the operator asked for, without asking them to confirm it again, unless they have cancelled it meanwhile.
+
+Where the device answers `unlock` with `cannot-act`, the application MUST keep asking where it asked, render the reason as the device wrote it, and let the operator try again.
+
+Where the device answers with `locked`, the application MUST ask again where the operator asked for what was refused, keeping whatever they had entered.
+
+Once the device has unlocked the channel, the application MUST NOT ask again on any screen, and MUST behave as it does with a device whose control is open until the channel ends.
+
+The application MUST discard the password once the device has answered it, the operator cancels, or the channel ends, MUST NOT keep it in any storage, and MUST mark the field so that the browser does not offer to save it.
+
+The application MUST name the control password as the device password, and MUST NOT name the control account.
+
+> [!NOTE]
+> The device holds a channel unlocked until it ends, so the application has no use for the password after the answer. A reconnect, including the one after a restart the operator asked for, is a new channel and asks again.
+> Asking only at the point of use leaves every screen as it is for an operator who came only to look.
+> The password is an administrator's login, and the phone entering it may be a site's shared one.
+
+### Withheld secrets
+
+Where the device withholds a secret under [NET](network/overview.md), the application MUST show its field as hidden, and MUST offer beside it to show it, asking there for the device password.
+
+Once the channel is unlocked, the application MUST show every secret as it shows any other field.
+
+The application MUST fill each withheld secret the operator has not replaced from the `configuration` the device sends once the channel is unlocked, and MUST NOT propose a document still carrying a withheld secret.
+
+> [!NOTE]
+> A secret the operator types in place of a withheld one is theirs, and the device's copy does not overwrite it.
+
 ## Moving between screens
 
 Opening a screen of a connected device from another MUST add an entry to the browser's history, so that the browser's way back returns to the screen it was opened from, as the screen's own way back does.
@@ -188,6 +226,8 @@ The application MUST list the fake device among the devices it remembers only wh
 Leaving dev mode MUST NOT disconnect the fake device.
 
 The fake device MUST report a fixed set of facts and readings, such that each screen a connected device offers has something to show.
+
+The fake device MUST report its control as protected, MUST unlock a channel with any password, and MUST withhold its network secrets until it does.
 
 The fake device MUST answer every stream the application opens, and every message the application sends on one, as a device would, so that no screen is left waiting.
 

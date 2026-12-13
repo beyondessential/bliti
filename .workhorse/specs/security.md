@@ -4,7 +4,8 @@ id: SEC
 
 # Security properties
 
-The [presence token](overview.md#presence-token) is the only credential in the system, and a device in [provisioning mode](overview.md#provisioning-mode) uses the [provisioning token](overview.md#provisioning-token) in its place.
+The [presence token](overview.md#presence-token) reaches a device, and the [control password](control/password.md) controls one.
+They are the system's only two credentials, and a device in [provisioning mode](overview.md#provisioning-mode) uses the [provisioning token](overview.md#provisioning-token) in place of the presence token.
 
 ## What is guaranteed
 
@@ -72,6 +73,15 @@ Each device's presence token derives from its own board ID alone, so recovering 
 
 Upheld by the derivation of [KEY](key-schedule.md).
 
+### The token alone does not control a device
+
+Where control is protected, someone holding a device's presence token, but not its control password, can read the device, and can neither change it under [CTL](control/power.md), [TMU](control/tamanu.md), [TSC](control/tailscale.md), [CRV](battery/curve.md) or [CFG](network/session.md), nor read the secrets of its network configuration.
+
+Upheld by [CPW](control/password.md), which each of those defers to.
+
+> [!NOTE]
+> This is what stands between a photograph of the QR code, used later from out of sight, and the device. It also holds back people with reason to be at a device and read it who do not hold the password.
+
 ## Where the guarantees stop
 
 ### Holding the token opens a session
@@ -108,21 +118,21 @@ A device advertises only after the button on it is pressed, for five minutes at 
 
 ### A session changes how the device is reached
 
-Anyone who can open a session can ask the device to turn Tailscale off, to log out of it, or to sign in to a tailnet of their choosing, under [TSC](control/tailscale.md).
+Anyone who can open a session and unlock it under [CPW](control/password.md), or who can open one with a device whose control is open, can ask the device to turn Tailscale off, to log out of it, or to sign in to a tailnet of their choosing, under [TSC](control/tailscale.md).
 They can thereby take the device out of the fleet's reach, or into a tailnet that is not the fleet's, unless the device is configured to accept one tailnet only.
 
 An auth key an operator supplies to sign a device in crosses the channel, which encrypts it as [CHN](channel.md) specifies, and a device does not keep it.
 
 > [!NOTE]
-> The same session can already restart, reboot or power off the device, under [CTL](control/power.md). What a Tailscale act adds is the device's place on the network the fleet uses to reach it.
+> The same unlocked session can already restart, reboot or power off the device, under [CTL](control/power.md). What a Tailscale act adds is the device's place on the network the fleet uses to reach it.
 
 ### A session can interrupt the facility's software
 
-Anyone who can open a session can ask the device to start Tamanu or restart it, under [TMU](control/tamanu.md).
+Anyone who can open a session and unlock it under [CPW](control/password.md), or who can open one with a device whose control is open, can ask the device to start Tamanu or restart it, under [TMU](control/tamanu.md).
 Tamanu may be unavailable, wholly or in part, while it restarts.
 
 > [!NOTE]
-> The same session can already reboot or power off the device, under [CTL](control/power.md), which takes Tamanu away with it. A Tamanu act reaches the same software without taking the rest of the device.
+> The same unlocked session can already reboot or power off the device, under [CTL](control/power.md), which takes Tamanu away with it. A Tamanu act reaches the same software without taking the rest of the device.
 
 ### The board ID yields everything
 
@@ -199,3 +209,46 @@ An observer learns nothing of a message's content, and something of how much of 
 A handshake proves that the device holds a static key derived from its own board ID, and that the client holds that device's presence token.
 
 A board ID is not verified directly and cannot be, because it is absent from the QR payload and the derivation does not run backwards.
+
+### Open control is not gated
+
+Where a device's control account does not exist, has no password or an empty one, or is locked or disabled, its control is open, and anyone holding its presence token can change it, or read its network's secrets, as [CPW](control/password.md) has it.
+
+Disabling the control account therefore opens control rather than closing it.
+
+The device reports open control as [NFO](device-info.md)'s `control-protection`, and our application says so on the power and battery screen, as [CSCR](control/screen.md) has it.
+
+### Guessing is held back only by the operating system
+
+A device accepts any number of attempts at the control password, on any number of channels, and adds no limit of its own.
+
+Whatever the operating system's policy does about repeated failures is all that stands between someone holding the presence token and a weak password.
+
+### Every device unlocked learns the password
+
+The control password reaches the device it unlocks whole, inside the channel.
+
+A device whose software has been compromised, which anyone who has had access to it can bring about, collects the password of every operator who unlocks it.
+So does a device of someone else's whose QR code an operator was led to scan in place of the real one.
+Where the password is shared among devices, collecting it at one unlocks them all.
+
+### A locked channel can still occupy the device
+
+A channel that is not unlocked can open the device's configuration session first and hold it, so that every other operator's session is busy until it ends.
+
+It can also ask the device to scan and survey, which takes a radio off its channel for a moment each time, and to run the Tailscale network check and ping.
+
+### The control password may be shared
+
+A device's control password is the password of an account on its operating system, which whoever images the device sets.
+
+Where several devices are given the same password, learning it at one of them unlocks control on all of them that the learner can also reach.
+The guarantee that compromising one device tells nothing about another concerns what the system derives, and does not extend to a password set by hand.
+
+### An unlocked channel outlives a password change
+
+A channel stays unlocked until it ends, so changing the control password withdraws control from every later channel and not from one already unlocked.
+
+### The log does not name a person
+
+The control account is one account, so the device's log can say that a channel was unlocked and by which client software, but not by whom.

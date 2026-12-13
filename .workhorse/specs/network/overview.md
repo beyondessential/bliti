@@ -103,11 +103,20 @@ Each entry of `radios` MUST carry:
 
 ## Secrets
 
-A device MUST report the secrets its configuration holds in full, including pre-shared keys, enterprise credentials and the hotspot's passphrase.
+The secrets of a configuration are the `passphrase` of a wireless network secured by `psk`, `sae` or `psk-sae`, and the `password`, `client-key` and `client-key-passphrase` of one secured by `enterprise`, as [WLAN](wireless.md) defines them.
+
+A device MUST report the secrets its configuration holds in full on a channel unlocked under [CPW](../control/password.md).
+
+On a channel that is not unlocked, a device MUST carry each secret its configuration holds as `null`.
+
+A device MUST report the hotspot's passphrase in full on every channel.
+
+A device MUST answer with `cannot-configure`, at the member, a proposal that carries `null` for a secret.
 
 > [!NOTE]
-> The channel is authenticated and encrypted under [CHN](../channel.md), and a client holding the presence token has already established that it is physically at the device.
-> Withholding a secret from such a client protects nothing, and would make writing back the document it read a special case rather than the ordinary path.
+> The presence token is read from a sticker, and a photograph of it is as good as the sticker, so holding it does not show that someone is at the device. A site's network secrets let whoever holds them join its networks, or act as the device on them, long after they have gone.
+> The hotspot's passphrase is meant to be read aloud and handed to whoever needs to join, as [SHARE](share.md) has it.
+> A client unlocks the channel before it proposes, and the device then sends the secrets it withheld, as [CFG](session.md) has it, so writing back the document it read stays the ordinary path.
 
 ## The model is the contract
 

@@ -16,6 +16,8 @@ A device MUST answer `configure` with `configuration`, carrying the configuratio
 
 A device MUST send `configuration` on every open session whenever the configuration it holds changes, and on the session that proposed it after every proposal it refuses.
 
+A device MUST send `configuration`, carrying the configuration it holds, on every session open on a channel once that channel is unlocked under [CPW](../control/password.md), so that the client holds the secrets [NET](overview.md) withheld.
+
 A device MUST send `state` after every `configuration` it sends, and again whenever the outcome of the configuration it holds, the state of one of its candidates, its capabilities, or whether the session is busy change.
 
 A client MUST propose a change by sending `configuration` carrying the document it wants the device to hold.
@@ -29,6 +31,8 @@ A client MUST check its next proposal against the capabilities it was last sent.
 A device MUST serve a configuration session on every stream that asks for one, on any of its channels.
 
 The session a device has served longest among those open MUST hold the configuration, and every other MUST be busy.
+
+A device MUST answer a proposal with `locked` alone where the channel is not unlocked under [CPW](../control/password.md), whether or not its session is busy.
 
 A device MUST answer a proposal from a busy session with `cannot-configure` at `$`, and an act from one with `cannot-act` at `$`.
 
@@ -46,6 +50,7 @@ A device MUST answer a proposal from a busy session with `cannot-configure` at `
 | `state` | device | `busy`, `outcome`, `failure` where the outcome is `failed`, `attachments`, and `capabilities` where they changed |
 | `cannot-configure` | device | as [MSG](../messages.md) has it |
 | `cannot-act` | device | as [MSG](../messages.md) has it |
+| `locked` | device | as [CPW](../control/password.md) has it |
 
 `configuration` MUST carry `DOCUMENT` as a critical member, so that an end which cannot read the document does not act on the message carrying it.
 
