@@ -27,7 +27,6 @@ digest() {
 changed() {
 	echo "$watched" | while read -r path unit; do
 		[ -n "$path" ] || continue
-		was=none
 		if [ -f "$state/before" ]; then
 			was=$(awk -v path="$path" '$2 == path { print $1 }' "$state/before")
 			[ -n "$was" ] || was=none

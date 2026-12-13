@@ -23,10 +23,7 @@ root=$stage/bliti
 # spec: PKG#what-it-installs
 install -D -m 755 "$binary" "$root/usr/bin/bliti"
 
-# services/read-files checks every field before the mode reaches `install -m` here, the path is
-# pasted under the staging root, and the path and unit are spliced into a single-quoted assignment in
-# scripts that run as root at install time. Read into a variable first, so a row it refuses fails the
-# build rather than leaving a file out of the package.
+# Read into a variable first, so a row services/read-files refuses fails the build.
 layout=$("$repo/services/read-files")
 
 watched=()
@@ -75,7 +72,7 @@ EOF
 lines=$(printf '%s\n' "${watched[@]}")
 for script in preinst postinst postrm; do
 	filled=
-	while IFS= read -r line; do
+	while IFS= read -r line || [[ -n $line ]]; do
 		if [[ $line == 'watched= # @WATCHED@' ]]; then
 			printf "watched='%s'\n" "$lines"
 			filled=yes

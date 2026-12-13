@@ -228,7 +228,7 @@ mapfile -t layout <<<"$rows"
 # Install those of services/ named under the root $1, as the package lays them out, or all of them
 # where none is named. The daemon is not one of them: each call site installs it.
 install_layout() {
-	local under=$1 file path mode want
+	local under=$1 entry file path mode want
 	shift
 	for want in "$@"; do
 		printf '%s\n' "${layout[@]}" | awk -v f="$want" '$1 == f { found = 1 } END { exit !found }' || {
