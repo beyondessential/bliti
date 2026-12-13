@@ -308,12 +308,8 @@ fn lacks(
 }
 
 /// The Bluetooth setting of the system whose root filesystem is at `root` (BTC, PDSK).
-fn setting(root: &Path) -> bluetooth::Store {
-	let under = |path: &str| root.join(path.trim_start_matches('/'));
-	bluetooth::Store::new(
-		under(bluetooth::store::STATE_PATH),
-		under(bluetooth::store::WINDOW_PATH),
-	)
+fn setting(root: &Path) -> bluetooth::Setting {
+	bluetooth::Setting::new(root.join(bluetooth::store::STATE_PATH.trim_start_matches('/')))
 }
 
 /// What says the system at `root` holds a Bluetooth setting, if it does.

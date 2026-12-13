@@ -43,7 +43,8 @@ fn controller() -> Controller {
 
 struct Rig {
 	_directory: tempfile::TempDir,
-	store: Store,
+	setting: Setting,
+	window: Window,
 	controller: Controller,
 	now: Arc<AtomicU64>,
 	clock: Clock,
@@ -52,14 +53,13 @@ struct Rig {
 impl Rig {
 	fn new() -> Self {
 		let directory = tempfile::tempdir().unwrap();
-		let store = Store::new(
-			directory.path().join("lib/bluetooth.json"),
-			directory.path().join("run/window.json"),
-		);
+		let setting = Setting::new(directory.path().join("lib/bluetooth.json"));
+		let window = Window::new(directory.path().join("run/window.json"));
 		let (clock, now) = clock(1_000_000);
 		Self {
 			_directory: directory,
-			store,
+			setting,
+			window,
 			controller: controller(),
 			now,
 			clock,
@@ -68,7 +68,8 @@ impl Rig {
 
 	fn load(&self) -> Bluetooth {
 		Bluetooth::load(
-			self.store.clone(),
+			self.setting.clone(),
+			self.window.clone(),
 			self.controller.clone(),
 			self.clock.clone(),
 		)
@@ -94,10 +95,8 @@ async fn a_setting_that_cannot_be_read_holds_bluetooth_off() {
 	std::fs::create_dir_all(directory.path().join("bluetooth.json")).unwrap();
 	let (clock, _) = clock(0);
 	let bluetooth = Bluetooth::load(
-		Store::new(
-			directory.path().join("bluetooth.json"),
-			directory.path().join("window.json"),
-		),
+		Setting::new(directory.path().join("bluetooth.json")),
+		Window::new(directory.path().join("window.json")),
 		controller(),
 		clock.clone(),
 	);
@@ -108,10 +107,8 @@ async fn a_setting_that_cannot_be_read_holds_bluetooth_off() {
 	let directory = tempfile::tempdir().unwrap();
 	std::fs::write(directory.path().join("bluetooth.json"), b"{\"on\": tr").unwrap();
 	let bluetooth = Bluetooth::load(
-		Store::new(
-			directory.path().join("bluetooth.json"),
-			directory.path().join("window.json"),
-		),
+		Setting::new(directory.path().join("bluetooth.json")),
+		Window::new(directory.path().join("window.json")),
 		controller(),
 		clock.clone(),
 	);
@@ -153,7 +150,7 @@ async fn turning_off_is_kept() {
 #[tokio::test]
 async fn turning_off_during_a_window_ends_it() {
 	let rig = Rig::new();
-	rig.store.set_on(false).unwrap();
+	rig.setting.set_on(false).unwrap();
 	let _session = rig.controller.session();
 	let bluetooth = rig.load();
 	bluetooth.press();
@@ -162,7 +159,7 @@ async fn turning_off_during_a_window_ends_it() {
 		.expect("accepted");
 	assert_eq!(accepted.act(), Act::TurnOff);
 	assert_eq!(bluetooth.state(), off(None));
-	assert_eq!(rig.store.window().unwrap(), None);
+	assert_eq!(rig.window.opened().unwrap(), None);
 }
 
 /// A press while on is ignored; one while off opens a window that a later press restarts, and the
@@ -170,12 +167,12 @@ async fn turning_off_during_a_window_ends_it() {
 #[tokio::test]
 async fn a_press_opens_and_restarts_a_window_only_while_off() {
 	let rig = Rig::new();
-	rig.store.set_on(true).unwrap();
+	rig.setting.set_on(true).unwrap();
 	let bluetooth = rig.load();
 	bluetooth.press();
 	assert_eq!(bluetooth.state().window, None);
 
-	rig.store.set_on(false).unwrap();
+	rig.setting.set_on(false).unwrap();
 	let bluetooth = rig.load();
 	assert!(!bluetooth.state().on_air());
 	bluetooth.press();
@@ -199,7 +196,7 @@ async fn a_press_opens_and_restarts_a_window_only_while_off() {
 		off(None),
 		"a window run out while stopped is let go"
 	);
-	assert_eq!(rig.store.window().unwrap(), None);
+	assert_eq!(rig.window.opened().unwrap(), None);
 }
 
 /// A clock that cannot be read opens no window, holds none open, and ends the one open, so a
@@ -207,13 +204,11 @@ async fn a_press_opens_and_restarts_a_window_only_while_off() {
 #[tokio::test]
 async fn a_clock_that_cannot_be_read_holds_no_window_open() {
 	let directory = tempfile::tempdir().unwrap();
-	let store = Store::new(
-		directory.path().join("lib/bluetooth.json"),
-		directory.path().join("run/window.json"),
-	);
-	store.set_on(false).unwrap();
+	let setting = Setting::new(directory.path().join("lib/bluetooth.json"));
+	let kept = Window::new(directory.path().join("run/window.json"));
+	setting.set_on(false).unwrap();
 	let (clock, _now, broken) = breakable(1_000_000);
-	let load = || Bluetooth::load(store.clone(), controller(), clock.clone());
+	let load = || Bluetooth::load(setting.clone(), kept.clone(), controller(), clock.clone());
 
 	let bluetooth = load();
 	broken.store(true, Ordering::SeqCst);
@@ -236,7 +231,7 @@ async fn a_clock_that_cannot_be_read_holds_no_window_open() {
 	broken.store(true, Ordering::SeqCst);
 	assert_eq!(load().state(), off(None), "no window is held open");
 	assert_eq!(
-		store.window().unwrap(),
+		kept.opened().unwrap(),
 		Some(opened),
 		"and what is kept is left to be judged once the clock reads again"
 	);
@@ -247,11 +242,16 @@ async fn a_clock_that_cannot_be_read_holds_no_window_open() {
 #[tokio::test(start_paused = true)]
 async fn a_window_that_runs_out_goes_away() {
 	let rig = Rig::new();
-	rig.store.set_on(false).unwrap();
+	rig.setting.set_on(false).unwrap();
 	// The window's timer sleeps on the runtime's clock, so the device's clock follows it here.
 	let start = tokio::time::Instant::now();
 	let clock: Clock = Arc::new(move || Some(start.elapsed().as_millis() as u64));
-	let bluetooth = Bluetooth::load(rig.store.clone(), rig.controller.clone(), clock);
+	let bluetooth = Bluetooth::load(
+		rig.setting.clone(),
+		rig.window.clone(),
+		rig.controller.clone(),
+		clock,
+	);
 	let mut feed = rig.controller.feed();
 	tokio::spawn(bluetooth.clone().keep_window());
 	bluetooth.press();
@@ -270,7 +270,7 @@ async fn a_window_that_runs_out_goes_away() {
 #[tokio::test]
 async fn only_a_window_whose_time_is_up_ends() {
 	let rig = Rig::new();
-	rig.store.set_on(false).unwrap();
+	rig.setting.set_on(false).unwrap();
 	let bluetooth = rig.load();
 	bluetooth.press();
 	let first = bluetooth.state().window.unwrap();
@@ -297,7 +297,7 @@ async fn acts_are_refused_unless_listed() {
 		"$['act']"
 	);
 
-	rig.store.set_on(false).unwrap();
+	rig.setting.set_on(false).unwrap();
 	let bluetooth = rig.load();
 	assert_eq!(
 		bluetooth.ask("turn-off", &Peer::default()).unwrap_err().at,
@@ -318,7 +318,7 @@ async fn acts_are_refused_unless_listed() {
 			window: None
 		}
 	);
-	assert_eq!(rig.store.window().unwrap(), None);
+	assert_eq!(rig.window.opened().unwrap(), None);
 	assert!(rig.load().state().on);
 }
 
@@ -357,10 +357,8 @@ async fn a_change_that_cannot_be_kept_is_refused() {
 	let (clock, _) = clock(0);
 	let controller = controller();
 	let bluetooth = Bluetooth::load(
-		Store::new(
-			kept.join("bluetooth.json"),
-			directory.path().join("window.json"),
-		),
+		Setting::new(kept.join("bluetooth.json")),
+		Window::new(directory.path().join("window.json")),
 		controller.clone(),
 		clock,
 	);
@@ -377,12 +375,10 @@ async fn a_change_that_cannot_be_kept_is_refused() {
 async fn only_the_daemon_can_read_what_is_kept() {
 	use std::os::unix::fs::PermissionsExt;
 	let directory = tempfile::tempdir().unwrap();
-	let store = Store::new(
-		directory.path().join("lib/bluetooth.json"),
-		directory.path().join("run/window.json"),
-	);
-	store.set_on(false).unwrap();
-	store.set_window(Some(5)).unwrap();
+	let setting = Setting::new(directory.path().join("lib/bluetooth.json"));
+	let window = Window::new(directory.path().join("run/window.json"));
+	setting.set_on(false).unwrap();
+	window.set(Some(5)).unwrap();
 	let mode = |at: &str| {
 		std::fs::metadata(directory.path().join(at))
 			.unwrap()
@@ -406,7 +402,7 @@ async fn the_feed_reports_bluetooth_and_the_window() {
 	assert_eq!(entries[0].value, Some(serde_json::json!("on")));
 	assert_eq!(entries[0].status(), Some("passed"));
 
-	rig.store.set_on(false).unwrap();
+	rig.setting.set_on(false).unwrap();
 	let bluetooth = rig.load();
 	bluetooth.press();
 	let opened = bluetooth.state().window.unwrap();
@@ -442,7 +438,7 @@ fn acts(names: &[&str]) -> Message {
 #[tokio::test]
 async fn the_stream_lists_acts_and_follows_changes() {
 	let rig = Rig::new();
-	rig.store.set_on(false).unwrap();
+	rig.setting.set_on(false).unwrap();
 	let bluetooth = rig.load();
 	let (client, device) = tokio::io::duplex(1 << 14);
 	let serving = {
@@ -525,7 +521,12 @@ async fn a_low_battery_still_powers_off_a_device_whose_bluetooth_is_off() {
 		Box::new(|| Box::pin(async {})),
 	);
 	let rig = Rig::new();
-	let bluetooth = Bluetooth::load(rig.store.clone(), controller.clone(), rig.clock.clone());
+	let bluetooth = Bluetooth::load(
+		rig.setting.clone(),
+		rig.window.clone(),
+		controller.clone(),
+		rig.clock.clone(),
+	);
 
 	let session = controller.session();
 	drop(

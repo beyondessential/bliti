@@ -1,9 +1,9 @@
 //! Where whether Bluetooth is off, and the window open now, are kept (BTC, "On and off").
 //!
-//! Whether Bluetooth is off is kept on the system disk, so it outlasts a reboot and a loss of power,
-//! and provisioning removes it, so a reprovisioned device comes back on (PDSK). The window is kept
-//! under `/run`, as the milliseconds since boot it was opened at, so it outlasts a restart of bliti
-//! and a reboot clears it.
+//! The two are kept apart, because they are: the [`Setting`] is kept on the system disk, so it
+//! outlasts a reboot and a loss of power, and provisioning removes it, so a reprovisioned device
+//! comes back on (PDSK). The [`Window`] is kept under `/run`, as the milliseconds since boot it was
+//! opened at, so it outlasts a restart of bliti and a reboot clears it.
 
 use std::{
 	fs, io,
@@ -19,11 +19,16 @@ pub const STATE_PATH: &str = "/var/lib/bliti/bluetooth.json";
 /// Where the window open now is kept.
 pub const WINDOW_PATH: &str = "/run/bliti/bluetooth-window.json";
 
-/// The two files.
+/// Whether Bluetooth is off, kept across a reboot and a loss of power.
 #[derive(Debug, Clone)]
-pub struct Store {
-	state: PathBuf,
-	window: PathBuf,
+pub struct Setting {
+	path: PathBuf,
+}
+
+/// The window open now, kept across a restart of bliti and cleared by a reboot.
+#[derive(Debug, Clone)]
+pub struct Window {
+	path: PathBuf,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -37,22 +42,19 @@ struct WindowFile {
 	opened: u64,
 }
 
-impl Store {
-	pub fn new(state: impl Into<PathBuf>, window: impl Into<PathBuf>) -> Self {
-		Self {
-			state: state.into(),
-			window: window.into(),
-		}
+impl Setting {
+	pub fn new(path: impl Into<PathBuf>) -> Self {
+		Self { path: path.into() }
 	}
 
-	/// The files the daemon keeps.
+	/// The file the daemon keeps.
 	pub fn system() -> Self {
-		Self::new(STATE_PATH, WINDOW_PATH)
+		Self::new(STATE_PATH)
 	}
 
 	/// Whether Bluetooth is on, which it is where it has never been turned off.
 	pub fn on(&self) -> io::Result<bool> {
-		match fs::read(&self.state) {
+		match fs::read(&self.path) {
 			Ok(bytes) => serde_json::from_slice::<StateFile>(&bytes)
 				.map(|file| file.on)
 				.map_err(io::Error::other),
@@ -63,26 +65,37 @@ impl Store {
 
 	/// Keep whether Bluetooth is on.
 	pub fn set_on(&self, on: bool) -> io::Result<()> {
-		write_atomically(&self.state, &StateFile { on })
+		write_atomically(&self.path, &StateFile { on })
 	}
 
 	/// Whether a setting is kept at all, as a device never turned off holds none.
 	pub fn held(&self) -> io::Result<bool> {
-		self.state.try_exists()
+		self.path.try_exists()
 	}
 
 	/// Forget whether Bluetooth was turned off, as provisioning does, so it is on (PDSK).
 	pub fn forget(&self) -> io::Result<()> {
-		match fs::remove_file(&self.state) {
+		match fs::remove_file(&self.path) {
 			Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
 			other => other?,
 		}
-		fs::File::open(self.state.parent().unwrap_or(Path::new(".")))?.sync_all()
+		fs::File::open(self.path.parent().unwrap_or(Path::new(".")))?.sync_all()
+	}
+}
+
+impl Window {
+	pub fn new(path: impl Into<PathBuf>) -> Self {
+		Self { path: path.into() }
+	}
+
+	/// The file the daemon keeps.
+	pub fn system() -> Self {
+		Self::new(WINDOW_PATH)
 	}
 
 	/// When the window open now was opened, where one is.
-	pub fn window(&self) -> io::Result<Option<u64>> {
-		match fs::read(&self.window) {
+	pub fn opened(&self) -> io::Result<Option<u64>> {
+		match fs::read(&self.path) {
 			Ok(bytes) => serde_json::from_slice::<WindowFile>(&bytes)
 				.map(|file| Some(file.opened))
 				.map_err(io::Error::other),
@@ -92,10 +105,10 @@ impl Store {
 	}
 
 	/// Keep the window open now, or that none is.
-	pub fn set_window(&self, opened: Option<u64>) -> io::Result<()> {
+	pub fn set(&self, opened: Option<u64>) -> io::Result<()> {
 		match opened {
-			Some(opened) => write_atomically(&self.window, &WindowFile { opened }),
-			None => match fs::remove_file(&self.window) {
+			Some(opened) => write_atomically(&self.path, &WindowFile { opened }),
+			None => match fs::remove_file(&self.path) {
 				Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
 				_ => Ok(()),
 			},

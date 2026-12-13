@@ -27,7 +27,7 @@ use crate::{
 	session::{Peer, SessionError},
 };
 
-pub use self::store::Store;
+pub use self::store::{Setting, Window};
 
 pub mod store;
 
@@ -148,7 +148,8 @@ pub struct Bluetooth {
 }
 
 struct Inner {
-	store: Store,
+	setting: Setting,
+	window: Window,
 	controller: Controller,
 	clock: Clock,
 	state: watch::Sender<State>,
@@ -159,15 +160,15 @@ struct Inner {
 impl Bluetooth {
 	/// The device's Bluetooth as it was kept, with a window that has run out while bliti was not
 	/// running let go.
-	pub fn load(store: Store, controller: Controller, clock: Clock) -> Self {
+	pub fn load(setting: Setting, window: Window, controller: Controller, clock: Clock) -> Self {
 		// spec: BTC a setting that cannot be read holds Bluetooth off. Only a device that has never
 		// been turned off, whose setting is absent, holds it on: an unreadable or unparseable file
 		// would otherwise put a device back on the air that somebody took off it.
-		let on = store.on().unwrap_or_else(|err| {
+		let on = setting.on().unwrap_or_else(|err| {
 			tracing::error!(%err, "cannot read whether Bluetooth is off; holding it off");
 			false
 		});
-		let kept = store.window().unwrap_or_else(|err| {
+		let kept = window.opened().unwrap_or_else(|err| {
 			tracing::warn!(%err, "cannot read the window; holding none open");
 			None
 		});
@@ -179,18 +180,19 @@ impl Bluetooth {
 				"cannot tell how long the device has been running; holding no window open"
 			);
 		}
-		let window = now.and_then(|now| kept.filter(|&opened| !on && now < deadline(opened)));
+		let open = now.and_then(|now| kept.filter(|&opened| !on && now < deadline(opened)));
 		if now.is_some()
-			&& window != kept
-			&& let Err(err) = store.set_window(None)
+			&& open != kept
+			&& let Err(err) = window.set(None)
 		{
 			tracing::warn!(%err, "cannot let go of a window that has run out");
 		}
-		let state = State { on, window };
-		tracing::info!(on, window_open = window.is_some(), "Bluetooth");
+		let state = State { on, window: open };
+		tracing::info!(on, window_open = open.is_some(), "Bluetooth");
 		Self {
 			inner: Arc::new(Inner {
-				store,
+				setting,
+				window,
 				controller,
 				clock,
 				state: watch::Sender::new(state),
@@ -204,10 +206,8 @@ impl Bluetooth {
 	pub fn testing(controller: Controller) -> Self {
 		let directory = tempfile::tempdir().unwrap().keep();
 		Self::load(
-			Store::new(
-				directory.join("bluetooth.json"),
-				directory.join("window.json"),
-			),
+			Setting::new(directory.join("bluetooth.json")),
+			Window::new(directory.join("window.json")),
 			controller,
 			Arc::new(crate::facts::Facts::since_boot_read),
 		)
@@ -248,7 +248,7 @@ impl Bluetooth {
 			);
 			return;
 		};
-		if let Err(err) = self.inner.store.set_window(Some(opened)) {
+		if let Err(err) = self.inner.window.set(Some(opened)) {
 			tracing::warn!(%err, "cannot keep the window; a restart of bliti will end it");
 		}
 		if state.window.is_some() {
@@ -317,7 +317,7 @@ impl Bluetooth {
 			{
 				return;
 			}
-			if let Err(err) = self.inner.store.set_window(None) {
+			if let Err(err) = self.inner.window.set(None) {
 				tracing::warn!(%err, "cannot let go of the window that ended");
 			}
 			tracing::info!("window ended; going off the air");
@@ -370,24 +370,24 @@ impl Bluetooth {
 			at: path(&[]),
 			reason: format!("the device could not keep the change: {err}"),
 		};
-		let store = &self.inner.store;
+		let setting = &self.inner.setting;
 		// The slot is let go again where the change cannot be kept, since it is dropped unanswered.
 		let slot = match act {
 			Act::TurnOff => {
 				let slot = controller.hold(TURNED_OFF).map_err(already)?;
 				// spec: BTC the change is kept before it is accepted, and refused where it cannot be
-				store.set_on(false).map_err(unkept)?;
+				setting.set_on(false).map_err(unkept)?;
 				Some(slot)
 			}
 			Act::TurnOn => {
 				if let Some(going) = controller.busy() {
 					return Err(already(going));
 				}
-				store.set_on(true).map_err(unkept)?;
+				setting.set_on(true).map_err(unkept)?;
 				None
 			}
 		};
-		if let Err(err) = store.set_window(None) {
+		if let Err(err) = self.inner.window.set(None) {
 			tracing::warn!(%err, "cannot let go of the window the act ended");
 		}
 		self.inner.state.send_replace(State {

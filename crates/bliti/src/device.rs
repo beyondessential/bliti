@@ -107,7 +107,8 @@ pub async fn run(
 
 	let controller = controller(&adapter).await;
 	let bluetooth = Bluetooth::load(
-		bluetooth::Store::system(),
+		bluetooth::Setting::system(),
+		bluetooth::Window::system(),
 		controller.clone(),
 		Arc::new(crate::facts::Facts::since_boot_read),
 	);
