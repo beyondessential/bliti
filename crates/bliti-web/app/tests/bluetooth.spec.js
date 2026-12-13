@@ -59,10 +59,10 @@ test.describe('the Bluetooth section', () => {
 	test('sits between power and battery, opening a Bluetooth stream and closing it on leaving', async ({ page }) => {
 		await openBluetooth(page, ['turn-off'])
 		await expect(page.locator('section h2')).toHaveText(['Power', 'Bluetooth'])
-		// One for the Status screen, closed on leaving it, and one for this screen.
-		expect(await bluetoothSent(page)).toEqual([{ type: 'bluetooth' }, { type: 'bluetooth' }])
+		// This screen's alone: the Status screen opens none while Bluetooth is on.
+		expect(await bluetoothSent(page)).toEqual([{ type: 'bluetooth' }])
 		await page.getByRole('button', { name: 'Back', exact: true }).click()
-		expect(await page.evaluate(() => window.__blitiBluetoothStreams[1].closedByPage)).toBe(true)
+		expect(await page.evaluate(() => window.__blitiBluetoothStreams[0].closedByPage)).toBe(true)
 	})
 
 	test('is left out until the device lists its acts, and where it lists none', async ({ page }) => {
@@ -171,17 +171,20 @@ test.describe('the Status screen while Bluetooth is off', () => {
 		await expect(notice(page)).toContainText('the device could not keep the change')
 	})
 
-	test('stops saying so once the device reports Bluetooth on', async ({ page }) => {
+	test('stops saying so once the device reports Bluetooth on, closing its Bluetooth stream', async ({ page }) => {
 		await openChannel(page, bluetooth('off'), windowLeft(1))
 		await expect(notice(page)).toBeVisible()
+		expect(await bluetoothSent(page)).toEqual([{ type: 'bluetooth' }])
 		await feed(page, bluetooth('on', 2))
 		await expect(notice(page)).toHaveCount(0)
+		await expect.poll(() => page.evaluate(() => window.__blitiBluetoothStreams[0].closedByPage)).toBe(true)
 	})
 
-	test('says nothing while Bluetooth is on', async ({ page }) => {
+	test('says nothing while Bluetooth is on, and opens no Bluetooth stream', async ({ page }) => {
 		await openChannel(page, bluetooth('on'))
 		await expect(page.getByRole('button', { name: 'Advanced' })).toBeVisible()
 		await expect(notice(page)).toHaveCount(0)
+		expect(await bluetoothSent(page)).toEqual([])
 	})
 })
 

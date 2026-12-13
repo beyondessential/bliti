@@ -11,8 +11,8 @@ import { BLUETOOTH_ACTS, ROW_ACTS, tailscaleRowAct, tamanuRowAct, verdict } from
 import { IN_PROGRESS, NOT_WELL, WARNING, WELL } from './status.js'
 
 /// The rows and Advanced, beneath the title the application gives the screen, with a notice above the
-/// rows while the device's Bluetooth is off. The Tailscale, Tamanu and Bluetooth streams last as long
-/// as the screen shows (STAT). `opening` says the session the network row opens is waiting on the
+/// rows while the device's Bluetooth is off. The Tailscale and Tamanu streams last as long as the
+/// screen shows, and the Bluetooth stream as long as the notice does (STAT). `opening` says the session the network row opens is waiting on the
 /// device, and `note` is what the row says of it (NSET).
 export default function Status({
 	rows,
@@ -32,13 +32,13 @@ export default function Status({
 }) {
 	const tailscale = useActs(client, 'tailscale', channel, { onActivity, onEvent, onResult })
 	const tamanu = useActs(client, 'tamanu', channel, { onActivity, onEvent })
-	// A Bluetooth act is answered by its acceptance and nothing more (BTC).
-	const bluetooth = useActs(client, 'bluetooth', channel, { onActivity, onEvent, acceptedIsFinal: true })
 	const reported = rows.tailscale && !rows.tailscale.checking
 
 	return (
 		<>
-			<BluetoothOff entries={entries} clock={clock} stream={bluetooth} />
+			{isOffAir(entries) && (
+				<BluetoothOff entries={entries} clock={clock} client={client} channel={channel} onActivity={onActivity} onEvent={onEvent} />
+			)}
 			<section>
 				<h2>Status</h2>
 				<ul className="health">
@@ -86,12 +86,12 @@ const TURN_ON = BLUETOOTH_ACTS.find((each) => each.act === 'turn-on')
 
 /// While the device reports its Bluetooth off, which it can only be reached in a window: that it goes
 /// off the air when the window ends, counting down, and turning Bluetooth on beside it where the
-/// device lists it, unconfirmed (STAT).
-function BluetoothOff({ entries, clock, stream }) {
-	const off = isOffAir(entries)
+/// device lists it, unconfirmed. Its Bluetooth stream opens and closes with it (STAT).
+function BluetoothOff({ entries, clock, client, channel, onActivity, onEvent }) {
+	// A Bluetooth act is answered by its acceptance and nothing more (BTC).
+	const stream = useActs(client, 'bluetooth', channel, { onActivity, onEvent, acceptedIsFinal: true })
 	const opened = entries.find((entry) => entry.name === 'bluetooth-window-left')
-	const now = useNow(off)
-	if (!off) return null
+	const now = useNow(true)
 	const left = windowLeft(opened, clock, now)
 	const offered = stream.acts?.includes('turn-on')
 

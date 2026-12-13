@@ -34,7 +34,7 @@ The application MUST offer beside it turning Bluetooth on, where the device list
 
 The application MUST render the reason of a `cannot-act` for it as the device wrote it.
 
-The application MUST open a Bluetooth stream when it shows the Status screen, and MUST close it when the operator leaves it.
+The application MUST open a Bluetooth stream while it shows the Status screen and the device reports `bluetooth` as `off`, and MUST close it when either stops.
 
 The application MUST stop saying so once the device reports `bluetooth` as `on`.
 
