@@ -193,6 +193,38 @@ struct CannotAct {
 	reason: String,
 }
 
+/// An act accepted, which is not carried out until this goes away.
+///
+/// Dropping it goes away and carries the act out, whether or not the acceptance reached the client
+/// that asked, so the going-away slot an act took is never stranded (CTL, "Going away").
+#[must_use = "dropping the acceptance is what carries the act out"]
+struct Accepted {
+	act: Act,
+	/// The going-away slot the act took, which going away lets go.
+	slot: Option<Slot>,
+}
+
+impl Accepted {
+	/// The act accepted.
+	fn act(&self) -> Act {
+		self.act
+	}
+}
+
+impl fmt::Debug for Accepted {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		f.debug_struct("Accepted").field("act", &self.act).finish()
+	}
+}
+
+impl Drop for Accepted {
+	fn drop(&mut self) {
+		if let Some(slot) = self.slot.take() {
+			slot.go();
+		}
+	}
+}
+
 /// What carries an act out once every client has been told and let go.
 pub trait System: Send + Sync + 'static {
 	/// Carry `act` out. Blocking, and run off the runtime's worker threads.
@@ -287,12 +319,12 @@ impl Controller {
 	}
 
 	/// Settle what to answer an `act`, logging it with the client that asked (CTL, "Going away").
-	fn ask(&self, name: &str, peer: &Peer) -> Result<Act, CannotAct> {
+	fn ask(&self, name: &str, peer: &Peer) -> Result<Accepted, CannotAct> {
 		let (client, client_version) = peer.named();
 		let answer = self.decide(name);
 		match &answer {
-			Ok(act) => {
-				let cause = Cause::ManualControl;
+			Ok(accepted) => {
+				let (act, cause) = (accepted.act(), Cause::ManualControl);
 				tracing::info!(%act, %cause, %client, %client_version, "act asked for and accepted");
 			}
 			Err(CannotAct { at, reason }) => {
@@ -302,22 +334,26 @@ impl Controller {
 		answer
 	}
 
-	fn decide(&self, name: &str) -> Result<Act, CannotAct> {
+	fn decide(&self, name: &str) -> Result<Accepted, CannotAct> {
 		let Some(act) = Act::from_name(name).filter(|act| self.inner.acts.contains(act)) else {
 			return Err(CannotAct {
 				at: path(&[Segment::Name("act")]),
 				reason: format!("this device cannot {name}"),
 			});
 		};
-		self.take(Going {
-			act: act.into(),
-			cause: Cause::ManualControl,
+		let slot = self
+			.hold(Going {
+				act: act.into(),
+				cause: Cause::ManualControl,
+			})
+			.map_err(|already| CannotAct {
+				at: path(&[]),
+				reason: format!("the device is already {}", already.doing()),
+			})?;
+		Ok(Accepted {
+			act,
+			slot: Some(slot),
 		})
-		.map_err(|already| CannotAct {
-			at: path(&[]),
-			reason: format!("the device is already {}", already.doing()),
-		})?;
-		Ok(act)
 	}
 
 	/// What holds the one accepted slot, where anything does.
@@ -555,12 +591,12 @@ where
 		};
 		match read::<Message>(&raw) {
 			Ok(Reading::Message(Message::Act { act })) => match controller.ask(&act, peer) {
-				Ok(act) => {
-					send(stream, &Message::Accepted).await?;
-					controller.go(Going {
-						act: act.into(),
-						cause: Cause::ManualControl,
-					});
+				Ok(accepted) => {
+					let answer = send(stream, &Message::Accepted).await;
+					// Goes away and carries the act out whether or not the answer got through, so
+					// neither half of the act is ever forgotten.
+					drop(accepted);
+					answer?;
 				}
 				Err(CannotAct { at, reason }) => {
 					let refusal = Message::CannotAct {
