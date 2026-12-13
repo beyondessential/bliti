@@ -477,3 +477,93 @@ async fn an_act_whose_answer_is_not_delivered_is_still_carried_out() {
 		"the act is carried out even though the answer never reached the client"
 	);
 }
+
+/// A stream whose writes never complete once the peer stops reading, as a bounded queue and a
+/// flow-controlled link do.
+struct Stalled<S> {
+	inner: S,
+	stalled: Arc<AtomicBool>,
+}
+
+impl<S: futures::AsyncRead + Unpin> futures::AsyncRead for Stalled<S> {
+	fn poll_read(
+		mut self: std::pin::Pin<&mut Self>,
+		cx: &mut std::task::Context<'_>,
+		buf: &mut [u8],
+	) -> std::task::Poll<std::io::Result<usize>> {
+		std::pin::Pin::new(&mut self.inner).poll_read(cx, buf)
+	}
+}
+
+impl<S: futures::AsyncWrite + Unpin> futures::AsyncWrite for Stalled<S> {
+	fn poll_write(
+		mut self: std::pin::Pin<&mut Self>,
+		cx: &mut std::task::Context<'_>,
+		buf: &[u8],
+	) -> std::task::Poll<std::io::Result<usize>> {
+		if self.stalled.load(Ordering::SeqCst) {
+			return std::task::Poll::Pending;
+		}
+		std::pin::Pin::new(&mut self.inner).poll_write(cx, buf)
+	}
+
+	fn poll_flush(
+		mut self: std::pin::Pin<&mut Self>,
+		cx: &mut std::task::Context<'_>,
+	) -> std::task::Poll<std::io::Result<()>> {
+		if self.stalled.load(Ordering::SeqCst) {
+			return std::task::Poll::Pending;
+		}
+		std::pin::Pin::new(&mut self.inner).poll_flush(cx)
+	}
+
+	fn poll_close(
+		mut self: std::pin::Pin<&mut Self>,
+		cx: &mut std::task::Context<'_>,
+	) -> std::task::Poll<std::io::Result<()>> {
+		std::pin::Pin::new(&mut self.inner).poll_close(cx)
+	}
+}
+
+/// An act accepted is carried out though the stream task is dropped while the acceptance is still
+/// being written, so a client that goes away mid-answer never loses the act it was promised (CTL,
+/// "Going away").
+#[tokio::test]
+async fn an_act_whose_stream_is_cancelled_mid_answer_is_still_carried_out() {
+	let (controller, steps) = controller(vec![Act::Reboot], false);
+	let stalled = Arc::new(AtomicBool::new(false));
+	let (client, device) = tokio::io::duplex(1 << 14);
+	let serving = {
+		let controller = controller.clone();
+		let mut device = Stalled {
+			inner: device.compat(),
+			stalled: stalled.clone(),
+		};
+		tokio::spawn(async move { serve(&mut device, &controller, &Peer::default()).await })
+	};
+	let mut client = client.compat();
+	let listed = read_message(&mut client)
+		.await
+		.unwrap()
+		.expect("the acts the device lists");
+	assert!(matches!(
+		read::<Message>(&listed),
+		Ok(Reading::Message(Message::Acts { .. }))
+	));
+
+	// The peer asks, and then never reads another byte.
+	stalled.store(true, Ordering::SeqCst);
+	let ask = Message::Act {
+		act: "reboot".to_owned(),
+	};
+	write_message(&mut client, &ask.to_json()).await.unwrap();
+	tokio::time::sleep(Duration::from_millis(100)).await;
+
+	// The client disconnects, dropping the whole of the future serving it.
+	serving.abort();
+	assert_eq!(
+		until(&steps, 2).await,
+		vec![Step::Ended, Step::Carried(Act::Reboot)],
+		"the act is carried out though the stream was cancelled mid-answer"
+	);
+}

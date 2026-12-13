@@ -25,7 +25,7 @@ use tokio::sync::{mpsc, watch};
 
 use crate::{
 	button::Button,
-	power::{Accepted, Away, Cause, Controller, Going, answer},
+	power::{Accepted, Away, Cause, Controller, Going},
 	session::{Peer, SessionError},
 };
 
@@ -464,9 +464,11 @@ where
 				match read::<Message>(&raw) {
 					Ok(Reading::Message(Message::BluetoothAct { act })) => match bluetooth.ask(&act, peer) {
 						Ok(accepted) => {
-							let written = answer(&mut writer, &Message::BluetoothAccepted).await;
+							// Carried out before the acceptance is handed to the link, so a stream
+							// cancelled under it, a link that breaks and a peer that stops reading all
+							// leave the device going off the air exactly once (BTC).
 							accepted.carry_out();
-							written?;
+							send(&mut writer, &Message::BluetoothAccepted).await?;
 						}
 						Err(CannotAct { at, reason }) => {
 							send(&mut writer, &Message::CannotAct { act, at, reason }).await?;

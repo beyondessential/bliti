@@ -766,6 +766,50 @@ async fn a_turn_off_whose_answer_stalls_lets_the_slot_go() {
 	serving.abort();
 }
 
+/// A turn-off is gone away with though the stream task is dropped while the acceptance is still
+/// being written, so a client that goes away mid-answer never leaves the device off the air with
+/// the other clients still connected (BTC, "Turning off").
+#[tokio::test]
+async fn a_turn_off_whose_stream_is_cancelled_mid_answer_still_goes_away() {
+	let rig = Rig::new();
+	let bluetooth = rig.load();
+	let mut feed = rig.controller.feed();
+	let stalled = Arc::new(AtomicBool::new(false));
+	let (client, device) = tokio::io::duplex(1 << 14);
+	let serving = {
+		let bluetooth = bluetooth.clone();
+		let mut device = Stalled {
+			inner: device.compat(),
+			stalled: stalled.clone(),
+		};
+		tokio::spawn(async move { serve(&mut device, &bluetooth, &Peer::default()).await })
+	};
+	let mut client = client.compat();
+	assert_eq!(next(&mut client).await, acts(&["turn-off"]));
+
+	// The peer asks, and then never reads another byte.
+	stalled.store(true, Ordering::SeqCst);
+	let ask = Message::BluetoothAct {
+		act: "turn-off".to_owned(),
+	};
+	write_message(&mut client, &ask.to_json()).await.unwrap();
+	tokio::time::sleep(Duration::from_millis(100)).await;
+
+	// The client disconnects, dropping the whole of the future serving it.
+	serving.abort();
+	assert!(!bluetooth.state().on, "the change was kept");
+	// spec: BTC every connection is ended once turn-off is accepted, whatever the asking client sees
+	until("the feeds are told", || {
+		feed.going().now_or_never().is_some()
+	})
+	.await;
+	feed.told();
+	until("the going-away slot is let go", || {
+		rig.controller.busy().is_none()
+	})
+	.await;
+}
+
 /// A press while the device is going away opens no window, so the controller and the window give
 /// one answer to whether the device is to be on the air (BTC, CTL).
 #[tokio::test]

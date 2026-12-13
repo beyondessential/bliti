@@ -39,9 +39,6 @@ const TELL_TIMEOUT: Duration = Duration::from_secs(2);
 /// How long every session has to close its connection before the links are dropped regardless.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(3);
 
-/// How long an acceptance has to be handed to the link before the act is carried out regardless.
-const ANSWER_TIMEOUT: Duration = Duration::from_secs(2);
-
 /// Something a client can ask a device to do (CTL, "The acts").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act {
@@ -199,10 +196,10 @@ struct CannotAct {
 /// An act accepted, of [CTL](Act) or of [BTC](crate::bluetooth::Act), which is not carried out
 /// until [`Accepted::carry_out`].
 ///
-/// Dropping it instead lets the going-away slot the act took go again, as dropping a [`Slot`]
-/// does, so an acceptance let go on any path between here and the act leaves no slot stranded and
-/// every later act refused. Call `carry_out` whether or not the acceptance reached the client that
-/// asked: it is the other half of the act, which the asking client not hearing does not undo.
+/// Carry it out before the acceptance is written, not after: the act is the device's, and nothing
+/// about it waits on the asking client reading its answer. Dropping it instead lets the going-away
+/// slot the act took go again, as dropping a [`Slot`] does, so an acceptance let go where deciding
+/// one fails part-way leaves no slot stranded and every later act refused.
 #[must_use = "an acceptance dropped rather than carried out never goes away"]
 pub struct Accepted<A> {
 	act: A,
@@ -599,9 +596,13 @@ where
 		match read::<Message>(&raw) {
 			Ok(Reading::Message(Message::Act { act })) => match controller.ask(&act, peer) {
 				Ok(accepted) => {
-					let answer = answer(stream, &Message::Accepted).await;
+					// Carried out before the acceptance is handed to the link, so the act never turns
+					// on what becomes of a write: a stream cancelled under it, a link that breaks and
+					// a peer that stops reading all leave the act happening exactly once. The client
+					// still has its answer, since going away tells every feed and waits before any
+					// connection is ended.
 					accepted.carry_out();
-					answer?;
+					send(stream, &Message::Accepted).await?;
 				}
 				Err(CannotAct { at, reason }) => {
 					let refusal = Message::CannotAct {
@@ -636,21 +637,6 @@ async fn send<S: AsyncWrite + Unpin>(
 	write_message(stream, &message.to_json())
 		.await
 		.map_err(|err| SessionError::Stream(err.to_string()))
-}
-
-/// Hand an acceptance to the link, giving up after [`ANSWER_TIMEOUT`]. The write is flow-controlled
-/// down to the peer, so a peer that stops reading would otherwise leave it pending for as long as it
-/// holds the link, and the act it has already accepted never carried out.
-pub(crate) async fn answer<S: AsyncWrite + Unpin>(
-	stream: &mut S,
-	message: &Message,
-) -> Result<(), SessionError> {
-	match tokio::time::timeout(ANSWER_TIMEOUT, send(stream, message)).await {
-		Ok(written) => written,
-		Err(_) => Err(SessionError::Stream(
-			"the peer did not read the acceptance".to_owned(),
-		)),
-	}
 }
 
 #[cfg(test)]
