@@ -8,6 +8,7 @@ set -euo pipefail
 
 deb=$(realpath "${1:?usage: test.sh <deb>}")
 here=$(realpath "$(dirname "$0")")
+repo=$(realpath "$here/../..")
 engine=${CONTAINER_ENGINE:-$(command -v podman || command -v docker || true)}
 if [[ -z $engine ]]; then
 	echo "test.sh needs podman or docker" >&2
@@ -15,14 +16,8 @@ if [[ -z $engine ]]; then
 fi
 arch=$(dpkg-deb --field "$deb" Architecture)
 
-failed=0
-pass() { echo "ok      $1"; }
-fail() { echo "FAILED  $1"; failed=1; }
-check() {
-	local what=$1
-	shift
-	if "$@"; then pass "$what"; else fail "$what"; fi
-}
+# shellcheck source=packaging/deb/checks.sh
+. "$here/checks.sh"
 
 # version.sh maps the daemon's version to the package's over an environment variable and reads
 # nothing the package installs, so these run here, rather than each paying a container start and,
@@ -36,18 +31,12 @@ check "a version with a build tag is refused" bash -c '! VERSION=0.2.0+abc "$1" 
 
 "$engine" run --rm -i --platform "linux/$arch" \
 	-v "$deb:/tmp/bliti.deb:ro" -v "$here/version.sh:/tmp/version.sh:ro" \
+	-v "$here/checks.sh:/tmp/checks.sh:ro" -v "$repo/services:/tmp/services:ro" \
 	docker.io/library/ubuntu:26.04 bash -s <<'TEST' || failed=1
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
-failed=0
-pass() { echo "ok      $1"; }
-fail() { echo "FAILED  $1"; failed=1; }
-check() {
-	local what=$1
-	shift
-	if "$@"; then pass "$what"; else fail "$what"; fi
-}
+. /tmp/checks.sh
 quietly() {
 	if ! "$@" >/tmp/run.log 2>&1; then
 		cat /tmp/run.log
@@ -55,21 +44,30 @@ quietly() {
 	fi
 }
 
-# The files the package installs, each with its mode.
+# The files the package installs: each path, its mode, and the file in services/ it is a copy of,
+# `-` for the daemon, which is built rather than copied. Written out here rather than read from
+# services/files, so a row swapped there fails this rather than passing through it.
 files=(
-	"/usr/bin/bliti 755"
-	"/usr/lib/systemd/system/bliti.service 644"
-	"/usr/lib/systemd/system/bliti-hostapd@.service 644"
-	"/usr/share/bliti/bluetoothd.conf 644"
-	"/usr/lib/systemd/system/bluetooth.service.d/10-bliti.conf 644"
-	"/usr/lib/systemd/system/iwd.service.d/10-bliti.conf 644"
-	"/usr/lib/systemd/journald.conf.d/10-bliti.conf 644"
+	"/usr/bin/bliti 755 -"
+	"/usr/lib/systemd/system/bliti.service 644 bliti.service"
+	"/usr/lib/systemd/system/bliti-hostapd@.service 644 bliti-hostapd@.service"
+	"/usr/share/bliti/bluetoothd.conf 644 bliti-bluetoothd.conf"
+	"/usr/lib/systemd/system/bluetooth.service.d/10-bliti.conf 644 bliti-bluetooth-dropin.conf"
+	"/usr/lib/systemd/system/iwd.service.d/10-bliti.conf 644 bliti-iwd-dropin.conf"
+	"/usr/lib/systemd/journald.conf.d/10-bliti.conf 644 bliti-journald.conf"
 )
 installed() {
 	local entry path mode
 	for entry in "${files[@]}"; do
-		read -r path mode <<<"$entry"
+		read -r path mode _ <<<"$entry"
 		[[ -f $path && $(stat -c %a "$path") == "$mode" ]] || return 1
+	done
+}
+copied() {
+	local entry path source
+	for entry in "${files[@]}"; do
+		read -r path _ source <<<"$entry"
+		[[ $source == - ]] || cmp -s "/tmp/services/$source" "$path" || return 1
 	done
 }
 none_installed() {
@@ -85,9 +83,44 @@ field() { dpkg-deb --field /tmp/bliti.deb "$1"; }
 check "it is named bliti" test "$(field Package)" = bliti
 check "it is for arm64 alone" test "$(field Architecture)" = arm64
 depends=$(field Depends)
-for package in bluez iwd hostapd wireless-regdb systemd 'systemd-resolved (>= 258)' libdbus-1-3; do
-	check "it depends on $package" grep -qF -- "$package" <<<"$depends"
+# Depends entry by entry, so `systemd` is the dependency bringing systemd-networkd and not a piece
+# of `systemd-resolved (>= 258)`.
+IFS=',' read -ra entries <<<"$depends"
+entries=("${entries[@]# }")
+depended() {
+	local entry
+	for entry in "${entries[@]}"; do
+		[[ $entry == "$1" ]] && return 0
+	done
+	return 1
+}
+for package in bluez iwd hostapd wireless-regdb systemd 'systemd-resolved (>= 258)'; do
+	check "it depends on $package" depended "$package"
 done
+
+# The shared libraries the daemon links, which the package depends on at the versions it was built
+# against (PKG). A build that lost the `tpm` feature links no libtss2 and derives a different secret
+# on a board with a TPM, which nothing else here would notice.
+linked() {
+	local entry re="^$1 \(>= [^)]+\)$"
+	for entry in "${entries[@]}"; do
+		[[ $entry =~ $re ]] && return 0
+	done
+	return 1
+}
+check "it depends on libc6, at a version" linked libc6
+check "it depends on libdbus-1-3, at a version" linked libdbus-1-3
+check "it depends on a TPM library, so the daemon reads the TPM" linked 'libtss2-[a-z0-9.-]+'
+every_library_versioned() {
+	local entry libraries=0 re='^[a-z0-9.+-]+ \(>= [^)]+\)$'
+	for entry in "${entries[@]}"; do
+		[[ $entry == lib* ]] || continue
+		libraries=$((libraries + 1))
+		[[ $entry =~ $re ]] || return 1
+	done
+	((libraries))
+}
+check "every library it depends on carries the version it was built against" every_library_versioned
 check "it recommends tailscale and bestool" test "$(field Recommends)" = "tailscale, bestool"
 check "it depends on neither tailscale nor bestool" bash -c '! grep -qE "tailscale|bestool" <<<"$1"' _ "$depends"
 check "it declares no conffile" bash -c '! dpkg-deb --ctrl-tarfile /tmp/bliti.deb | tar -t | grep -q conffiles'
@@ -100,6 +133,11 @@ apt-get install -y -q --no-install-recommends /tmp/bliti.deb >/tmp/apt.log 2>&1 
 	{ cat /tmp/apt.log; exit 1; }
 check "it installs on the pi image's Ubuntu" test "$(dpkg-query -W -f='${Status}' bliti)" = "install ok installed"
 check "it installs each file with its mode" installed
+check "it installs each file as services/ holds it" copied
+# The leading `-`: the package installs nothing under /etc, so every device without the fleet's
+# options has no such file and the daemon starts with none (PKG).
+check "the daemon's unit runs without /etc/bliti/daemon.env" \
+	grep -qxF -- 'EnvironmentFile=-/etc/bliti/daemon.env' /usr/lib/systemd/system/bliti.service
 version=$(/usr/bin/bliti --version | awk '{ print $2 }')
 check "the daemon reports its version with no build tag" bash -c '[[ $1 != *+* ]]' _ "$version"
 check "the package's version is the daemon's" test "$(field Version)" = "$(VERSION=$version /tmp/version.sh)"
@@ -173,11 +211,13 @@ check "a fresh install enables, disables, masks and starts nothing" untouched
 check "a fresh install leaves the daemon disabled" test ! -e /etc/systemd/system/multi-user.target.wants/bliti.service
 
 echo "# a restart that fails"
-printf '%s\n' daemon-reload bluetooth.service >/tmp/systemctl-fails
+# The daemon crash-looping, so its own restart fails too, is the case PKG calls out.
+printf '%s\n' daemon-reload bliti.service bluetooth.service >/tmp/systemctl-fails
 echo "# newer drop-in" >>/usr/lib/systemd/system/bluetooth.service.d/10-bliti.conf
 reset
-check "an upgrade whose restart fails still installs" quietly dpkg -i /tmp/bliti.deb
-check "and it tried the restart that failed" asked "try-restart bluetooth.service"
+check "an upgrade whose restarts fail still installs" quietly dpkg -i /tmp/bliti.deb
+check "and it tried bluetoothd's restart, which failed" asked "try-restart bluetooth.service"
+check "and it tried the daemon's restart, which failed" asked "try-restart bliti.service"
 check "and it leaves the package configured" test "$(dpkg-query -W -f='${Status}' bliti)" = "install ok installed"
 
 printf '%s\n' daemon-reload bliti.service bluetooth.service iwd.service systemd-journald.service \

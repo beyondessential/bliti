@@ -23,30 +23,17 @@ root=$stage/bliti
 # spec: PKG#what-it-installs
 install -D -m 755 "$binary" "$root/usr/bin/bliti"
 
-# Every field of services/files is checked before it is used: the mode reaches `install -m`, the path
-# is pasted under the staging root, and the path and unit are spliced into a single-quoted assignment
-# in scripts that run as root at install time. A name starting with a letter or digit is neither `.`
-# nor `..`, holds no slash, and holds no quote.
-plain='^[A-Za-z0-9][A-Za-z0-9._@+-]*$'
-bad() {
-	echo "services/files: cannot package the row '$file $path $mode $unit': $1" >&2
-	exit 1
-}
+# services/read-files checks every field before the mode reaches `install -m` here, the path is
+# pasted under the staging root, and the path and unit are spliced into a single-quoted assignment in
+# scripts that run as root at install time. Read into a variable first, so a row it refuses fails the
+# build rather than leaving a file out of the package.
+layout=$("$repo/services/read-files")
 
 watched=()
 while read -r file path mode unit; do
-	[[ $file =~ $plain ]] || bad "'$file' is not a plain file name"
-	[[ $mode =~ ^[0-7][0-7][0-7]$ ]] || bad "'$mode' is not three octal digits"
-	[[ $unit == - || $unit =~ ^[A-Za-z0-9][A-Za-z0-9._@-]*\.[a-z]+$ ]] ||
-		bad "'$unit' is neither '-' nor a unit name"
-	IFS=/ read -r -a components <<<"$path"
-	for component in "${components[@]}"; do
-		[[ $component =~ $plain ]] ||
-			bad "'$path' is not a relative path of plain components"
-	done
 	install -D -m "$mode" "$repo/services/$file" "$root/$path"
 	[[ $unit == - ]] || watched+=("/$path $unit")
-done < <(grep -v -e '^#' -e '^\s*$' "$repo/services/files")
+done <<<"$layout"
 install -D -m 644 "$repo/COPYING" "$root/usr/share/doc/bliti/copyright"
 
 # spec: PKG#what-it-depends-on

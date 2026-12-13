@@ -219,9 +219,14 @@ find "$debs" -name '*.deb' -exec chmod 644 {} +
 chroot "$root" apt-get clean
 rm -rf "$root/var/lib/apt/lists/"*
 
-# The files of services/ at the paths the package installs them to (PKG), each as `file path mode`.
-mapfile -t layout < <(grep -v -e '^#' -e '^\s*$' "$repo/services/files")
-# Install bliti, and those of services/ named, under the root $1 as the package lays them out.
+# The files of services/ at the paths the package installs them to (PKG), each as `file path mode
+# unit`, with every field checked by the reader the package's build goes through too: this script
+# runs as root, and a row it took on trust would write outside the image root or with the mode it
+# named. Read into a variable first, so a row the reader refuses fails the build.
+rows=$("$repo/services/read-files")
+mapfile -t layout <<<"$rows"
+# Install those of services/ named under the root $1, as the package lays them out, or all of them
+# where none is named. The daemon is not one of them: each call site installs it.
 install_layout() {
 	local under=$1 file path mode want
 	shift
@@ -231,7 +236,6 @@ install_layout() {
 			exit 1
 		}
 	done
-	install -D -m 755 "$bliti" "$under/usr/bin/bliti"
 	for entry in "${layout[@]}"; do
 		read -r file path mode _ <<<"$entry"
 		if (($# == 0)) || [[ " $* " == *" $file "* ]]; then
@@ -240,6 +244,7 @@ install_layout() {
 	done
 }
 
+install -D -m 755 "$bliti" "$root/usr/bin/bliti"
 install_layout "$root" bliti-bluetoothd.conf bliti-bluetooth-dropin.conf
 if chroot "$root" ldd /usr/bin/bliti | grep 'not found'; then
 	echo "the root lacks libraries bliti links" >&2
@@ -257,6 +262,7 @@ install -m 644 "$manifest" "$share/manifest"
 # The Iti's software, at the paths the step `software` installs it to in the disk's system: the
 # package's own, and the fleet's options (PDSK).
 software=$share/system
+install -D -m 755 "$bliti" "$software/usr/bin/bliti"
 install_layout "$software"
 install -D -m 644 "$repo/services/bliti-daemon.env" "$software/etc/bliti/daemon.env"
 

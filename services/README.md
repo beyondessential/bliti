@@ -9,8 +9,11 @@ cut. Each file in this directory says why it exists.
 
 The bliti Debian package (PKG, `packaging/deb/`) installs them, at the paths
 `files` beside this one lists, and declares the packages below as its
-dependencies. `just deb` builds it, `just deb-test` checks it, and a `v*` tag
-publishes it to BES Tools, BES's apt repository at
+dependencies. `files` is the one statement of that layout: both the package's
+build and the provisioning image read it through `read-files`, which checks
+every field of every row before a builder acts on it, and which
+`read-files-test.sh` checks. `just deb` builds the package, `just deb-test`
+checks it, and a `v*` tag publishes it to BES Tools, BES's apt repository at
 `https://tools.ops.tamanu.io/apt` (`.github/workflows/release.yml`).
 
 Two files are not the package's:
@@ -33,11 +36,17 @@ installer provides" lists:
 - added BES Tools as an apt source, so the system can upgrade bliti from it:
 
   ```sh
+  sudo install -m 0755 -d /etc/apt/keyrings
   curl -fsSL https://tools.ops.tamanu.io/apt/bes-tools.gpg.key \
     | sudo gpg --dearmor -o /etc/apt/keyrings/bes-tools.gpg
   echo "deb [signed-by=/etc/apt/keyrings/bes-tools.gpg] https://tools.ops.tamanu.io/apt stable main" \
     | sudo tee /etc/apt/sources.list.d/bes-tools.list
   ```
+
+  The key comes down the same connection to the same host the source then
+  trusts, so fetching it vouches for nothing: check the fingerprint
+  `gpg --show-keys /etc/apt/keyrings/bes-tools.gpg` prints against the one BES
+  Tools publishes, before installing anything from the source.
 
 - installed `bliti-daemon.env` at `/etc/bliti/daemon.env`;
 - left `iwd.service` disabled and not masked, masked `hostapd.service`, and

@@ -4,7 +4,7 @@
 # spec: PKG#installing-upgrading-and-removing
 set -e
 
-# Each line a path and the service that reads it, filled in when the package is built.
+# Each line a path and the service a change to it restarts, filled in when the package is built.
 watched= # @WATCHED@
 
 case "$1" in

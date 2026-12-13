@@ -1,9 +1,13 @@
 # Where the bliti package installs each file in this directory, with its permission bits, and the
-# service that reads it, which installing, upgrading or removing the package restarts where the file
-# changes (PKG). The daemon itself installs at /usr/bin/bliti, mode 755. Read by the package's build
-# and by the provisioning image, which lays the Iti's software out the same way (PDSK).
+# service that installing, upgrading or removing the package restarts where it changes the file
+# (PKG). Read through `read-files` beside this, which checks every field, by the package's build and
+# by the provisioning image, which lays the Iti's software out the same way (PDSK). The daemon itself
+# installs at /usr/bin/bliti, mode 755, which each build does for itself.
 #
-# file in services/              path in the system                                         mode  read by
+# bliti's own units restart nothing of their own: `-` because postinst restarts the daemon on every
+# install, upgrade and removal anyway, not because nothing reads them.
+#
+# file in services/              path in the system                                         mode  restarts
 bliti.service                    usr/lib/systemd/system/bliti.service                        644   -
 bliti-hostapd@.service           usr/lib/systemd/system/bliti-hostapd@.service               644   -
 bliti-bluetoothd.conf            usr/share/bliti/bluetoothd.conf                             644   bluetooth.service
