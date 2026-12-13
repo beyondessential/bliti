@@ -95,15 +95,12 @@ function BluetoothOff({ entries, clock, stream }) {
 	const offered = stream.acts?.includes('turn-on')
 
 	return (
-		<section className="bar-state bluetooth-off" aria-label="Bluetooth is off">
-			<p>
-				{/* The countdown is outside the live region, so the state is announced once and the seconds are not. */}
-				<span role="status">
-					<strong>Bluetooth is off.</strong>{' '}
-					{left === null ? 'The Iti goes off the air when the window ends.' : 'The Iti goes off the air'}
-				</span>
-				{left !== null && ` in ${formatCountdown(left)}.`}
+		<section className="bar-state bluetooth-off">
+			{/* The countdown sits beside the live sentence, not in it, so the state is announced once and the seconds are not. */}
+			<p role="status">
+				<strong>Bluetooth is off.</strong> The Iti goes off the air when the window ends.
 			</p>
+			{left !== null && <p>Time left: {formatCountdown(left)}</p>}
 			{offered && (
 				<div className="row">
 					<button onClick={() => stream.ask('turn-on')} disabled={stream.asking !== null}>

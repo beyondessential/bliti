@@ -501,10 +501,11 @@ export default function App() {
 		setConnected(false)
 		setPhase(null)
 		const act = going_.current
-		if (act === 'power-off' || act === UNKNOWN_ACT || staysOff_.current) {
+		const stays = act !== null && staysOff_.current
+		if (act === 'power-off' || act === UNKNOWN_ACT || stays) {
 			// Said for long enough to be read, then gone, saying how to find a device that is off the air
 			// again (WEB).
-			const problem = staysOff_.current ? { kind: 'off-air', detail: OFF_AIR } : null
+			const problem = stays ? { kind: 'off-air', detail: OFF_AIR } : null
 			holding_.current = setTimeout(() => endGoing(problem), TIMINGS.hold)
 			return
 		}

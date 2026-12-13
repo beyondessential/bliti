@@ -45,7 +45,7 @@ const stamp = (at) =>
 const actsSent = async (page) => (await bluetoothSent(page)).filter((each) => each.type === 'bluetooth-act')
 
 const section = (page) => page.locator('section').filter({ has: page.getByRole('heading', { name: 'Bluetooth' }) })
-const notice = (page) => page.getByRole('region', { name: 'Bluetooth is off' })
+const notice = (page) => page.locator('section.bluetooth-off')
 
 /// Open the Power and battery screen of a device whose Bluetooth stream lists `acts`.
 async function openBluetooth(page, acts, ...facts) {
@@ -129,7 +129,7 @@ test.describe('the Status screen while Bluetooth is off', () => {
 		await openChannel(page, bluetooth('off', 200_000), windowLeft(80_000), stamp(200_000))
 		await sayOnBluetooth(page, { type: 'bluetooth-acts', acts: ['turn-off', 'turn-on'] })
 		await expect(notice(page)).toContainText('Bluetooth is off.')
-		await expect(notice(page)).toContainText(/off the air in (8:00|7:5\d)/)
+		await expect(notice(page)).toContainText(/Time left: (8:00|7:5\d)/)
 		const order = await page.locator('.bluetooth-off, .health').evaluateAll((nodes) => nodes.map((node) => node.className))
 		expect(order[0]).toContain('bluetooth-off')
 
@@ -140,9 +140,8 @@ test.describe('the Status screen while Bluetooth is off', () => {
 
 	test('announces the state once, keeping the ticking countdown out of the live region', async ({ page }) => {
 		await openChannel(page, bluetooth('off', 200_000), windowLeft(80_000), stamp(200_000))
-		const live = notice(page).getByRole('status')
-		await expect(live).toHaveText('Bluetooth is off. The Iti goes off the air')
-		await expect(notice(page)).toContainText(/off the air in (8:00|7:5\d)/)
+		await expect(notice(page).getByRole('status')).toHaveText('Bluetooth is off. The Iti goes off the air when the window ends.')
+		await expect(notice(page)).toContainText(/Time left: (8:00|7:5\d)/)
 	})
 
 	test('renders the reason of a refused turn-on as the device wrote it', async ({ page }) => {
@@ -205,6 +204,24 @@ test.describe('when the device goes off the air', () => {
 		await closeChannel(page)
 		await expect(page.getByText('Press the USER button inside the Iti first.')).toBeVisible()
 		expect(await page.evaluate(() => window.__blitiReconnects)).toBe(0)
+	})
+})
+
+test.describe('after a device went off the air', () => {
+	test('an ordinary link loss on the next device is not said to be Bluetooth off', async ({ page }) => {
+		await openChannel(page, bluetooth('off'), windowLeft(1))
+		await emit(page, message({ type: 'going-away', act: 'bluetooth-off', cause: 'window-ended' }))
+		await closeChannel(page)
+		await expect(page.getByText('Press the USER button inside the Iti first.')).toBeVisible()
+		await expect(page.getByRole('button', { name: 'Find my Iti' })).toBeVisible()
+
+		await page.getByRole('button', { name: 'Find my Iti' }).click()
+		await page.getByRole('button', { name: 'Disconnect' }).waitFor()
+		await feed(page, bluetooth('on'))
+		await page.waitForTimeout(5_500)
+		await closeChannel(page)
+		await expect(page.getByText('Lost connection to your Iti')).toBeVisible()
+		await expect(page.getByText('Press the USER button inside the Iti first.')).toHaveCount(0)
 	})
 })
 
