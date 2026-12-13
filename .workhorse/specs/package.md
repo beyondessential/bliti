@@ -91,7 +91,7 @@ Removing the package MUST leave `/var/lib/bliti` as it is.
 
 Purging the package MUST delete `/var/lib/bliti`.
 
-Where the system the package is installed into is not running, as in building an image, installing it MUST NOT start, stop or restart any service.
+Where the system the package is installed into is not running, as in building an image, installing, upgrading or removing it MUST NOT start, stop or restart any service.
 
 ## What an installer provides
 
