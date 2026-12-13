@@ -157,6 +157,9 @@ struct Inner {
 	state: watch::Sender<State>,
 	/// Held across a change and the write that keeps it, so two changes never interleave.
 	changing: Mutex<()>,
+	/// The directory a test keeps its files in, removed with the last handle to this.
+	#[cfg(test)]
+	directory: Option<tempfile::TempDir>,
 }
 
 impl Bluetooth {
@@ -199,20 +202,26 @@ impl Bluetooth {
 				clock,
 				state: watch::Sender::new(state),
 				changing: Mutex::new(()),
+				#[cfg(test)]
+				directory: None,
 			}),
 		}
 	}
 
-	/// Bluetooth on, kept in a directory of its own that outlives the test.
+	/// Bluetooth on, kept in a directory of its own that goes when the last handle to this does.
 	#[cfg(test)]
 	pub fn testing(controller: Controller) -> Self {
-		let directory = tempfile::tempdir().unwrap().keep();
-		Self::load(
-			Setting::new(directory.join("bluetooth.json")),
-			Window::new(directory.join("window.json")),
+		let directory = tempfile::tempdir().unwrap();
+		let mut bluetooth = Self::load(
+			Setting::new(directory.path().join("bluetooth.json")),
+			Window::new(directory.path().join("window.json")),
 			controller,
 			Arc::new(crate::facts::Facts::since_boot_read),
-		)
+		);
+		Arc::get_mut(&mut bluetooth.inner)
+			.expect("the handle is the only one")
+			.directory = Some(directory);
+		bluetooth
 	}
 
 	/// Whether Bluetooth is on, and the window open now.
