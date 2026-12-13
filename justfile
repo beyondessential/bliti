@@ -112,16 +112,13 @@ deb: (build-device "dist")
 deb-test: deb
 	packaging/deb/test.sh target/deb/bliti_*_arm64.deb
 
-# Installs over whichever binary the device's bliti.service runs: /usr/bin/bliti where the package
-# laid it out, or wherever an older hand install put it.
-#
-# Build the daemon, install it on a device as the one its service runs, and restart it.
+# Build the daemon, install it on a device at /usr/bin/bliti, where the package lays it out, and
+# restart it.
 install-device host: build-device
 	ssh {{host}} 'cat >/tmp/bliti-new' <target/device/aarch64-unknown-linux-gnu/release/bliti
 	ssh {{host}} 'set -e; \
-		bin=$(systemctl show -P ExecStart bliti.service | sed -n "s/.*path=\([^ ;]*\).*/\1/p"); \
 		sudo -n systemctl stop bliti; \
-		sudo -n install -m755 /tmp/bliti-new "${bin:-/usr/bin/bliti}"; rm -f /tmp/bliti-new; \
+		sudo -n install -m755 /tmp/bliti-new /usr/bin/bliti; rm -f /tmp/bliti-new; \
 		sudo -n systemctl start bliti'
 
 hat-out := justfile_directory() / "target/hat"

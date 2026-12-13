@@ -190,14 +190,18 @@ for eep in "$repo"/target/hat/tamanu-iti-v*.eep; do
 	check "the root carries $(basename "$eep")" cmp -s "$eep" "$share/$(basename "$eep")"
 done
 # The Iti's software the step `software` installs: where it installs, its source, and its mode. That
-# is the package's layout (PKG), with the fleet's options (PDSK).
+# is the package's layout (PKG), with the fleet's options (PDSK), restated here so a wrong row in
+# services/files fails the check rather than passing through it.
 software=(
 	"usr/bin/bliti|$repo/target/device/aarch64-unknown-linux-gnu/release/bliti|755"
 	"etc/bliti/daemon.env|$repo/services/bliti-daemon.env|644"
+	"usr/lib/systemd/system/bliti.service|$repo/services/bliti.service|644"
+	"usr/lib/systemd/system/bliti-hostapd@.service|$repo/services/bliti-hostapd@.service|644"
+	"usr/share/bliti/bluetoothd.conf|$repo/services/bliti-bluetoothd.conf|644"
+	"usr/lib/systemd/system/bluetooth.service.d/10-bliti.conf|$repo/services/bliti-bluetooth-dropin.conf|644"
+	"usr/lib/systemd/system/iwd.service.d/10-bliti.conf|$repo/services/bliti-iwd-dropin.conf|644"
+	"usr/lib/systemd/journald.conf.d/10-bliti.conf|$repo/services/bliti-journald.conf|644"
 )
-while read -r file path mode _; do
-	software+=("$path|$repo/services/$file|$mode")
-done < <(grep -v -e '^#' -e '^\s*$' "$repo/services/files")
 for entry in "${software[@]}"; do
 	IFS='|' read -r path source mode <<<"$entry"
 	check "the root carries /$path to install" cmp -s "$source" "$share/system/$path"

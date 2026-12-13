@@ -223,8 +223,14 @@ rm -rf "$root/var/lib/apt/lists/"*
 mapfile -t layout < <(grep -v -e '^#' -e '^\s*$' "$repo/services/files")
 # Install bliti, and those of services/ named, under the root $1 as the package lays them out.
 install_layout() {
-	local under=$1 file path mode
+	local under=$1 file path mode want
 	shift
+	for want in "$@"; do
+		printf '%s\n' "${layout[@]}" | awk -v f="$want" '$1 == f { found = 1 } END { exit !found }' || {
+			echo "services/files lists no $want" >&2
+			exit 1
+		}
+	done
 	install -D -m 755 "$bliti" "$under/usr/bin/bliti"
 	for entry in "${layout[@]}"; do
 		read -r file path mode _ <<<"$entry"
