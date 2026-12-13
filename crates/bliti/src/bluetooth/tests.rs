@@ -96,10 +96,10 @@ async fn turning_off_is_kept() {
 	let rig = Rig::new();
 	let _session = rig.controller.session();
 	let bluetooth = rig.load();
-	assert_eq!(
-		bluetooth.ask("turn-off", &Peer::default()),
-		Ok(Act::TurnOff)
-	);
+	let accepted = bluetooth
+		.ask("turn-off", &Peer::default())
+		.expect("accepted");
+	assert_eq!(accepted.act(), Act::TurnOff);
 	assert_eq!(bluetooth.state(), off(None));
 	assert_eq!(rig.load().state(), off(None));
 	assert_eq!(rig.controller.busy(), Some(TURNED_OFF));
@@ -113,10 +113,10 @@ async fn turning_off_during_a_window_ends_it() {
 	let _session = rig.controller.session();
 	let bluetooth = rig.load();
 	bluetooth.press();
-	assert_eq!(
-		bluetooth.ask("turn-off", &Peer::default()),
-		Ok(Act::TurnOff)
-	);
+	let accepted = bluetooth
+		.ask("turn-off", &Peer::default())
+		.expect("accepted");
+	assert_eq!(accepted.act(), Act::TurnOff);
 	assert_eq!(bluetooth.state(), off(None));
 	assert_eq!(rig.store.window().unwrap(), None);
 }
@@ -220,7 +220,13 @@ async fn acts_are_refused_unless_listed() {
 		"$['act']"
 	);
 	bluetooth.press();
-	assert_eq!(bluetooth.ask("turn-on", &Peer::default()), Ok(Act::TurnOn));
+	assert_eq!(
+		bluetooth
+			.ask("turn-on", &Peer::default())
+			.expect("accepted")
+			.act(),
+		Act::TurnOn
+	);
 	assert_eq!(
 		bluetooth.state(),
 		State {
@@ -238,8 +244,9 @@ async fn a_power_act_under_way_refuses_bluetooth_acts() {
 	let rig = Rig::new();
 	let _session = rig.controller.session();
 	let bluetooth = rig.load();
-	rig.controller
-		.take(Going {
+	let _rebooting = rig
+		.controller
+		.hold(Going {
 			act: Away::Power(PowerAct::Reboot),
 			cause: Cause::ManualControl,
 		})
@@ -368,7 +375,12 @@ async fn the_button_is_watched_only_while_bluetooth_is_off() {
 	);
 
 	let _session = rig.controller.session();
-	bluetooth.ask("turn-off", &Peer::default()).unwrap();
+	// Dropping the acceptance is the device going away, as serving the stream does.
+	drop(
+		bluetooth
+			.ask("turn-off", &Peer::default())
+			.expect("accepted"),
+	);
 	presser.press();
 	tokio::time::timeout(Duration::from_secs(1), async {
 		while bluetooth.state().window.is_none() {
@@ -400,8 +412,11 @@ async fn a_low_battery_still_powers_off_a_device_whose_bluetooth_is_off() {
 	let bluetooth = Bluetooth::load(rig.store.clone(), controller.clone(), rig.clock.clone());
 
 	let session = controller.session();
-	bluetooth.ask("turn-off", &Peer::default()).unwrap();
-	controller.go(TURNED_OFF);
+	drop(
+		bluetooth
+			.ask("turn-off", &Peer::default())
+			.expect("accepted"),
+	);
 	assert!(matches!(
 		controller.low_battery(|| {}),
 		Err(crate::power::NotBegun::AlreadyGoing(TURNED_OFF))
@@ -426,4 +441,108 @@ async fn a_low_battery_still_powers_off_a_device_whose_bluetooth_is_off() {
 	.await
 	.expect("the device powers off");
 	assert_eq!(*carried.lock().unwrap(), vec![PowerAct::PowerOff]);
+}
+
+/// A stream whose writes fail once the link is broken, so an acceptance cannot be delivered.
+struct Broken<S> {
+	inner: S,
+	broken: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl<S: futures::AsyncRead + Unpin> futures::AsyncRead for Broken<S> {
+	fn poll_read(
+		mut self: std::pin::Pin<&mut Self>,
+		cx: &mut std::task::Context<'_>,
+		buf: &mut [u8],
+	) -> std::task::Poll<std::io::Result<usize>> {
+		std::pin::Pin::new(&mut self.inner).poll_read(cx, buf)
+	}
+}
+
+impl<S: futures::AsyncWrite + Unpin> futures::AsyncWrite for Broken<S> {
+	fn poll_write(
+		mut self: std::pin::Pin<&mut Self>,
+		cx: &mut std::task::Context<'_>,
+		buf: &[u8],
+	) -> std::task::Poll<std::io::Result<usize>> {
+		if self.broken.load(Ordering::SeqCst) {
+			return std::task::Poll::Ready(Err(std::io::Error::other("the link is gone")));
+		}
+		std::pin::Pin::new(&mut self.inner).poll_write(cx, buf)
+	}
+
+	fn poll_flush(
+		mut self: std::pin::Pin<&mut Self>,
+		cx: &mut std::task::Context<'_>,
+	) -> std::task::Poll<std::io::Result<()>> {
+		std::pin::Pin::new(&mut self.inner).poll_flush(cx)
+	}
+
+	fn poll_close(
+		mut self: std::pin::Pin<&mut Self>,
+		cx: &mut std::task::Context<'_>,
+	) -> std::task::Poll<std::io::Result<()>> {
+		std::pin::Pin::new(&mut self.inner).poll_close(cx)
+	}
+}
+
+/// Wait for `settled` to hold, or say what it never did.
+async fn until(what: &str, mut settled: impl FnMut() -> bool) {
+	tokio::time::timeout(Duration::from_secs(2), async {
+		while !settled() {
+			tokio::time::sleep(Duration::from_millis(10)).await;
+		}
+	})
+	.await
+	.unwrap_or_else(|_| panic!("{what}"));
+}
+
+/// A turn-off whose acceptance cannot be written still goes away and lets the going-away slot go,
+/// so the USER button can still put the device back on the air (BTC, "Turning off").
+#[tokio::test]
+async fn a_turn_off_whose_answer_is_not_delivered_lets_the_slot_go() {
+	let rig = Rig::new();
+	let bluetooth = rig.load();
+	let mut feed = rig.controller.feed();
+	let broken = Arc::new(std::sync::atomic::AtomicBool::new(false));
+	let (client, device) = tokio::io::duplex(1 << 14);
+	let serving = {
+		let bluetooth = bluetooth.clone();
+		let device = Broken {
+			inner: device.compat(),
+			broken: broken.clone(),
+		};
+		tokio::spawn(async move {
+			let mut device = device;
+			serve(&mut device, &bluetooth, &Peer::default()).await
+		})
+	};
+	let mut client = client.compat();
+	assert_eq!(next(&mut client).await, acts(&["turn-off"]));
+
+	broken.store(true, Ordering::SeqCst);
+	let ask = Message::BluetoothAct {
+		act: "turn-off".to_owned(),
+	};
+	write_message(&mut client, &ask.to_json()).await.unwrap();
+
+	assert!(
+		tokio::time::timeout(Duration::from_secs(2), serving)
+			.await
+			.expect("the stream ends")
+			.unwrap()
+			.is_err(),
+		"the broken write ends the stream"
+	);
+	assert!(!bluetooth.state().on, "the change was kept");
+	// spec: BTC every connection is ended once turn-off is accepted, whatever the asking client sees
+	until("the feeds are told", || {
+		feed.going().now_or_never().is_some()
+	})
+	.await;
+	feed.told();
+	until("the going-away slot is let go", || {
+		rig.controller.busy().is_none()
+	})
+	.await;
 }

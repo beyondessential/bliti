@@ -330,7 +330,7 @@ impl Controller {
 	}
 
 	/// Let go of the slot `take` took for something that was then not answered as accepted.
-	pub fn release(&self) {
+	fn release(&self) {
 		*self
 			.inner
 			.accepted
@@ -338,8 +338,19 @@ impl Controller {
 			.unwrap_or_else(PoisonError::into_inner) = None;
 	}
 
+	/// Take the one accepted slot for `going`, held until the guard goes away or is dropped, or
+	/// return what holds it.
+	pub(crate) fn hold(&self, going: Going) -> Result<Slot, Going> {
+		self.take(going)?;
+		Ok(Slot {
+			controller: self.clone(),
+			going,
+			held: true,
+		})
+	}
+
 	/// Take the one accepted slot for `going`, or return what holds it.
-	pub fn take(&self, going: Going) -> Result<(), Going> {
+	fn take(&self, going: Going) -> Result<(), Going> {
 		let mut accepted = self
 			.inner
 			.accepted
@@ -377,7 +388,7 @@ impl Controller {
 	}
 
 	/// Go away and carry out the act of `going`, which has taken the slot and been answered.
-	pub fn go(&self, going: Going) {
+	fn go(&self, going: Going) {
 		let controller = self.clone();
 		self.inner.runtime.spawn(
 			async move {
@@ -434,6 +445,33 @@ impl Controller {
 		inner.going.send_replace(None);
 		inner.ending.send_replace(false);
 		self.release();
+	}
+}
+
+/// The one accepted slot, taken for an act and held until the act goes away or is let go.
+///
+/// Dropping the slot without [`Slot::go`] lets it go again, so an act that was taken and then not
+/// answered as accepted never strands the slot and leaves every later act refused.
+#[must_use = "dropping the slot lets it go again without going away"]
+pub(crate) struct Slot {
+	controller: Controller,
+	going: Going,
+	held: bool,
+}
+
+impl Slot {
+	/// Go away and carry the act out, which lets the slot go once it is done.
+	pub(crate) fn go(mut self) {
+		self.held = false;
+		self.controller.go(self.going);
+	}
+}
+
+impl Drop for Slot {
+	fn drop(&mut self) {
+		if self.held {
+			self.controller.release();
+		}
 	}
 }
 

@@ -22,7 +22,7 @@ use futures::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio::sync::{mpsc, watch};
 
 use crate::{
-	power::{Away, Cause, Controller, Going},
+	power::{Away, Cause, Controller, Going, Slot},
 	provision::button::Button,
 	session::{Peer, SessionError},
 };
@@ -95,6 +95,39 @@ impl fmt::Display for Act {
 struct CannotAct {
 	at: String,
 	reason: String,
+}
+
+/// An act accepted, made and kept, which is not finished until this goes away.
+///
+/// Dropping it ends every connection where the act asks for that, whether or not the acceptance
+/// reached the client that asked, so the going-away slot an act took is never stranded (BTC,
+/// "Turning off").
+#[must_use = "dropping the acceptance is what ends every connection"]
+pub struct Accepted {
+	act: Act,
+	/// The going-away slot, where the act took one, which going away lets go.
+	slot: Option<Slot>,
+}
+
+impl Accepted {
+	/// The act accepted.
+	pub fn act(&self) -> Act {
+		self.act
+	}
+}
+
+impl fmt::Debug for Accepted {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		f.debug_struct("Accepted").field("act", &self.act).finish()
+	}
+}
+
+impl Drop for Accepted {
+	fn drop(&mut self) {
+		if let Some(slot) = self.slot.take() {
+			slot.go();
+		}
+	}
 }
 
 const TURNED_OFF: Going = Going {
@@ -269,8 +302,8 @@ impl Bluetooth {
 			});
 		}
 		// spec: BTC a window's end ends every connection, with cause window-ended
-		match self.inner.controller.take(WINDOW_ENDED) {
-			Ok(()) => self.inner.controller.go(WINDOW_ENDED),
+		match self.inner.controller.hold(WINDOW_ENDED) {
+			Ok(slot) => slot.go(),
 			Err(already) => {
 				tracing::info!(act = %already.act, "the window ended while the device is already going away")
 			}
@@ -279,11 +312,12 @@ impl Bluetooth {
 
 	/// Settle what to answer a `bluetooth-act`, logging it with the client that asked (BTC,
 	/// "Logging"). An act accepted has been made and kept by the time this returns.
-	fn ask(&self, name: &str, peer: &Peer) -> Result<Act, CannotAct> {
+	fn ask(&self, name: &str, peer: &Peer) -> Result<Accepted, CannotAct> {
 		let (client, client_version) = peer.named();
 		let answer = self.decide(name);
 		match &answer {
-			Ok(act) => {
+			Ok(accepted) => {
+				let act = accepted.act();
 				tracing::info!(%act, %client, %client_version, "Bluetooth act asked for and accepted");
 			}
 			Err(CannotAct { at, reason }) => {
@@ -293,7 +327,7 @@ impl Bluetooth {
 		answer
 	}
 
-	fn decide(&self, name: &str) -> Result<Act, CannotAct> {
+	fn decide(&self, name: &str) -> Result<Accepted, CannotAct> {
 		let _changing = self.changing();
 		let state = self.state();
 		let Some(act) = Act::from_name(name).filter(|act| state.acts().contains(act)) else {
@@ -312,22 +346,22 @@ impl Bluetooth {
 			reason: format!("the device could not keep the change: {err}"),
 		};
 		let store = &self.inner.store;
-		match act {
+		// The slot is let go again where the change cannot be kept, since it is dropped unanswered.
+		let slot = match act {
 			Act::TurnOff => {
-				controller.take(TURNED_OFF).map_err(already)?;
+				let slot = controller.hold(TURNED_OFF).map_err(already)?;
 				// spec: BTC the change is kept before it is accepted, and refused where it cannot be
-				if let Err(err) = store.set_on(false) {
-					controller.release();
-					return Err(unkept(err));
-				}
+				store.set_on(false).map_err(unkept)?;
+				Some(slot)
 			}
 			Act::TurnOn => {
 				if let Some(going) = controller.busy() {
 					return Err(already(going));
 				}
 				store.set_on(true).map_err(unkept)?;
+				None
 			}
-		}
+		};
 		if let Err(err) = store.set_window(None) {
 			tracing::warn!(%err, "cannot let go of the window the act ended");
 		}
@@ -335,7 +369,7 @@ impl Bluetooth {
 			on: act == Act::TurnOn,
 			window: None,
 		});
-		Ok(act)
+		Ok(Accepted { act, slot })
 	}
 
 	/// What the device reports of its Bluetooth on the `default` feed (NFO, "Bluetooth").
@@ -410,10 +444,11 @@ where
 				match read::<Message>(&raw) {
 					Ok(Reading::Message(Message::BluetoothAct { act })) => match bluetooth.ask(&act, peer) {
 						Ok(accepted) => {
-							send(&mut writer, &Message::BluetoothAccepted).await?;
-							if accepted == Act::TurnOff {
-								bluetooth.inner.controller.go(TURNED_OFF);
-							}
+							let answer = send(&mut writer, &Message::BluetoothAccepted).await;
+							// Ends every connection where the act asks for that, whether or not the
+							// answer got through, so neither half of the act is ever forgotten.
+							drop(accepted);
+							answer?;
 						}
 						Err(CannotAct { at, reason }) => {
 							send(&mut writer, &Message::CannotAct { act, at, reason }).await?;
