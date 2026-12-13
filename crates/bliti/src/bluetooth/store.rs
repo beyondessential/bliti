@@ -107,10 +107,31 @@ impl Store {
 /// the new one survives a loss of power once this returns.
 fn write_atomically(path: &Path, value: &impl Serialize) -> io::Result<()> {
 	let directory = path.parent().unwrap_or(Path::new("."));
-	fs::create_dir_all(directory)?;
+	make_directory(directory)?;
 	let mut file = tempfile::NamedTempFile::new_in(directory)?;
+	// Whether a device is off the air, and whether a window is open, are the daemon's alone, as the
+	// unit's RuntimeDirectoryMode has it for the window's directory.
+	#[cfg(unix)]
+	{
+		use std::os::unix::fs::PermissionsExt;
+		file.as_file()
+			.set_permissions(fs::Permissions::from_mode(0o600))?;
+	}
 	file.write_all(&serde_json::to_vec(value).map_err(io::Error::other)?)?;
 	file.as_file().sync_all()?;
 	file.persist(path).map_err(|err| err.error)?;
 	fs::File::open(directory)?.sync_all()
+}
+
+/// Make `directory` and its parents where they are missing, readable only by the daemon, so a
+/// directory the unit made with a mode of its own is not recreated world-readable.
+fn make_directory(directory: &Path) -> io::Result<()> {
+	let mut builder = fs::DirBuilder::new();
+	builder.recursive(true);
+	#[cfg(unix)]
+	{
+		use std::os::unix::fs::DirBuilderExt;
+		builder.mode(0o700);
+	}
+	builder.create(directory)
 }

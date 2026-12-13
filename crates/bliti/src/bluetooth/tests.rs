@@ -370,6 +370,31 @@ async fn a_change_that_cannot_be_kept_is_refused() {
 	assert_eq!(controller.busy(), None, "the slot is let go");
 }
 
+/// Only the daemon reads what is kept: whether a device is off the air, and whether a window is
+/// open, are not for an unprivileged local process to see.
+#[cfg(unix)]
+#[tokio::test]
+async fn only_the_daemon_can_read_what_is_kept() {
+	use std::os::unix::fs::PermissionsExt;
+	let directory = tempfile::tempdir().unwrap();
+	let store = Store::new(
+		directory.path().join("lib/bluetooth.json"),
+		directory.path().join("run/window.json"),
+	);
+	store.set_on(false).unwrap();
+	store.set_window(Some(5)).unwrap();
+	let mode = |at: &str| {
+		std::fs::metadata(directory.path().join(at))
+			.unwrap()
+			.permissions()
+			.mode() & 0o777
+	};
+	assert_eq!(mode("lib/bluetooth.json"), 0o600);
+	assert_eq!(mode("run/window.json"), 0o600);
+	assert_eq!(mode("lib"), 0o700);
+	assert_eq!(mode("run"), 0o700);
+}
+
 /// The device reports whether Bluetooth is on, and the window's time left stamped with its press
 /// (NFO, "Bluetooth").
 #[tokio::test]
