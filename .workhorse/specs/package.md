@@ -108,9 +108,9 @@ A version MUST be published only from a tag `v<version>` on `beyondessential/bli
 
 A tag whose version is not the daemon's MUST publish nothing, saying so.
 
-A version once published MUST NOT be replaced: publishing a version already published MUST fail, and leave the published package as it was.
+A version once handed to BES Tools MUST NOT be replaced: handing over a version already handed over MUST fail, and leave the package already there as it was.
 
-The package of each version MUST carry an attestation of the build that made it.
+The package of each version MUST have an attestation of the build that made it, published beside the build.
 
 ## The repository
 
