@@ -1,0 +1,19 @@
+# Versions of bliti are cut by release-plz: it keeps a release pull request open with the next
+# version and its changelog, and merging that pull request tags it v<version>, which publishes the
+# package (release.yml, PKG). Nothing goes to crates.io: the tags are the record of what was released.
+[workspace]
+git_only = true
+# Only a merged release pull request releases, never a version bumped by hand.
+release_always = false
+release = false
+pr_name = "chore: release bliti v{{ version }}"
+pr_branch_prefix = "release-plz/"
+# Written for the release pull request's body, and kept out of the tree, as bestool does.
+changelog_update = true
+
+[[package]]
+name = "bliti"
+release = true
+git_tag_name = "v{{ version }}"
+git_release_name = "v{{ version }}"
+semver_check = false

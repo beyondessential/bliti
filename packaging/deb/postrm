@@ -1,0 +1,22 @@
+#!/bin/sh
+# Restarts each service whose configuration went with the package, where it runs, and on purge
+# deletes the daemon's state (PKG).
+# spec: PKG#installing-upgrading-and-removing
+set -e
+
+# Each line a path and the service that reads it, filled in when the package is built.
+watched= # @WATCHED@
+
+case "$1" in
+remove)
+	if [ -d /run/systemd/system ]; then
+		systemctl daemon-reload
+		for unit in $(echo "$watched" | awk 'NF { print $2 }' | sort -u); do
+			deb-systemd-invoke try-restart "$unit"
+		done
+	fi
+	;;
+purge)
+	rm -rf /var/lib/bliti
+	;;
+esac

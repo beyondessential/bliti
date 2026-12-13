@@ -1,0 +1,52 @@
+#!/bin/sh
+# Restarts the daemon where it runs, and each service whose configuration this version added or
+# changed, where that runs. Enables nothing and starts nothing: whoever installs the package enables
+# the daemon (PKG).
+# spec: PKG#installing-upgrading-and-removing
+set -e
+
+# Each line a path and the service that reads it, filled in when the package is built.
+watched= # @WATCHED@
+
+state=/run/bliti-package
+
+# A system being built, as an image is, has no service manager running, and nothing is restarted.
+running() {
+	[ -d /run/systemd/system ]
+}
+
+digest() {
+	if [ -e "$1" ]; then
+		sha256sum "$1" | cut -d' ' -f1
+	else
+		echo none
+	fi
+}
+
+# The services with a file preinst saw otherwise, or every one where preinst left no record.
+changed() {
+	echo "$watched" | while read -r path unit; do
+		[ -n "$path" ] || continue
+		was=none
+		if [ -f "$state/before" ]; then
+			was=$(awk -v path="$path" '$2 == path { print $1 }' "$state/before")
+			[ -n "$was" ] || was=none
+		else
+			was=unknown
+		fi
+		[ "$was" = "$(digest "$path")" ] || echo "$unit"
+	done | sort -u
+}
+
+case "$1" in
+configure)
+	if running; then
+		systemctl daemon-reload
+		for unit in $(changed); do
+			deb-systemd-invoke try-restart "$unit"
+		done
+		deb-systemd-invoke try-restart bliti.service
+	fi
+	rm -rf "$state"
+	;;
+esac

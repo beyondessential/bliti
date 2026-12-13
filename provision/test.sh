@@ -195,7 +195,7 @@ software=(
 	"usr/bin/bliti|$repo/target/device/aarch64-unknown-linux-gnu/release/bliti|755"
 	"etc/bliti/daemon.env|$repo/services/bliti-daemon.env|644"
 )
-while read -r file path mode; do
+while read -r file path mode _; do
 	software+=("$path|$repo/services/$file|$mode")
 done < <(grep -v -e '^#' -e '^\s*$' "$repo/services/files")
 for entry in "${software[@]}"; do

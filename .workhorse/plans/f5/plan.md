@@ -13,12 +13,14 @@ Taken from `third-party-builds` and `bestool`, so bliti matches them rather than
 
 ## Checklist
 
-- [ ] Move `services/` to the package's layout: `bliti.service` runs `/usr/bin/bliti`; the bluetoothd drop-in points at `/usr/share/bliti/bluetoothd.conf`; update each file's install-path comment.
-- [ ] Packaging script (a `just deb` recipe beside `build-device`) assembling the tree from the `dist`-profile, TPM-enabled arm64 build, with `Depends` from PKG plus the linked libraries (dbus, tpm2-tss) worked out from the binary, and `Recommends: tailscale, bestool`.
-- [ ] Maintainer scripts: daemon-reload; try-restart bliti on upgrade; try-restart bluetooth, iwd and journald only where their bliti file was added, changed or removed (compare against what was installed before); stop bliti and `bliti-hostapd@*` on remove; delete `/var/lib/bliti` on purge; nothing started or restarted where systemd is not running (image build, chroot).
-- [ ] Release workflow on `v*` tags: check the tag against the daemon's version, build, attest, refuse to overwrite an existing S3 object, upload.
-- [ ] release-plz configuration for the `bliti` crate.
-- [ ] CI builds the package on every pull request (not uploaded), so packaging breaks show before a tag.
-- [ ] Provisioning image: lay the medium's `system/` tree out as the package does, plus `/etc/bliti/daemon.env`; enable link to `/usr/lib/systemd/system/bliti.service`; the medium's own binary may move to `/usr/bin` too. Update `provision/test.sh` and the software step's code (PDSK).
-- [ ] Rewrite `services/README.md` around the package: what it carries, what an installer still provides.
+- [x] Move `services/` to the package's layout: `bliti.service` runs `/usr/bin/bliti`; the bluetoothd drop-in points at `/usr/share/bliti/bluetoothd.conf`; `services/files` lists where each file installs and the service that reads it, read by the package build and the provisioning image.
+- [x] Packaging (`packaging/deb/build.sh`, `just deb`): the tree from the `dist`-profile, TPM-enabled arm64 build, `Depends` from PKG plus the linked libraries from `dpkg-shlibdeps` in the build container, `Recommends: tailscale, bestool`, version mapped by `version.sh`.
+- [x] Maintainer scripts: daemon-reload; try-restart bliti on every configure (a fresh install over the interim step's files replaces a running binary too); try-restart bluetooth, iwd and journald only where their file was added, changed or removed (preinst records digests in `/run/bliti-package`); stop bliti and `bliti-hostapd@*` on remove; delete `/var/lib/bliti` on purge; nothing called where `/run/systemd/system` is absent. Restarts go through `deb-systemd-invoke`, so an image build's policy-rc.d is honoured.
+- [x] `packaging/deb/test.sh` (`just deb-test`): installs in Ubuntu 26.04 for the package's architecture, with a recording `systemctl` for the running-system cases.
+- [x] Release workflow on `v*` tags: check the tag against the daemon's version, build, test, attest, upload with `--if-none-match '*'` so a version is never replaced.
+- [x] release-plz configuration (`git_only`, `release_always = false`, bliti only) and workflow.
+- [x] CI builds and tests the package on every pull request, on an arm64 runner.
+- [x] Provisioning image: the medium's `system/` tree laid out as the package does, plus `/etc/bliti/daemon.env`; enable link to `/usr/lib/systemd/system/bliti.service`; the medium's own binary and bluetoothd files at the package's paths too. `provision/test.sh` and the software step's code and tests follow.
+- [x] Rewrite `services/README.md` around the package: what it carries, what an installer still provides.
+- [ ] Repository secret `RELEASE_PLZ_TOKEN`, so release-plz's tag starts `release.yml` and its pull request runs CI (a repository admin).
 - [ ] Check on the prototype: install the deb on the `pi` image, upgrade over it, remove and purge.

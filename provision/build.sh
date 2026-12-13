@@ -227,7 +227,7 @@ install_layout() {
 	shift
 	install -D -m 755 "$bliti" "$under/usr/bin/bliti"
 	for entry in "${layout[@]}"; do
-		read -r file path mode <<<"$entry"
+		read -r file path mode _ <<<"$entry"
 		if (($# == 0)) || [[ " $* " == *" $file "* ]]; then
 			install -D -m "$mode" "$repo/services/$file" "$under/$path"
 		fi

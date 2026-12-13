@@ -1,0 +1,12 @@
+#!/bin/sh
+# Stops the daemon and its hotspot before the package's files go (PKG).
+# spec: PKG#installing-upgrading-and-removing
+set -e
+
+case "$1" in
+remove)
+	if [ -d /run/systemd/system ]; then
+		deb-systemd-invoke stop bliti.service 'bliti-hostapd@*.service'
+	fi
+	;;
+esac
