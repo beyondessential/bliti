@@ -95,7 +95,7 @@ EOF
 chmod 755 /usr/local/sbin/systemctl
 rm -f /usr/sbin/policy-rc.d
 calls() { cat /tmp/calls 2>/dev/null || true; }
-asked() { grep -qx -- "$1" /tmp/calls 2>/dev/null; }
+asked() { grep -qxF -- "$1" /tmp/calls 2>/dev/null; }
 reset() { rm -f /tmp/calls; }
 
 reset
