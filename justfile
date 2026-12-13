@@ -104,6 +104,7 @@ build-device profile="release":
 #
 # Build the bliti Debian package (PKG).
 deb: (build-device "dist")
+	rm -rf target/deb
 	just in-device-container packaging/deb/build.sh target/device/aarch64-unknown-linux-gnu/dist/bliti target/deb
 
 # Needs an arm64 host, or qemu-user registered with binfmt_misc, to run the arm64 image it installs in.

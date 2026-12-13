@@ -15,15 +15,18 @@ runs:
         sudo apt-get install -y --no-install-recommends just
     # The daemon's crate registry and target directory, restored on every run and saved only from
     # main, as ci.yml's caches are, so a pull request and a tag read main's and write none of their
-    # own. Restore and save share this file, so their keys cannot drift apart.
+    # own. The key is computed once here, so restore and save cannot drift apart.
+    - id: key
+      shell: bash
+      run: echo "inputs=${{ hashFiles('Cargo.lock', 'crates/bliti/Containerfile') }}" >> "$GITHUB_OUTPUT"
     - uses: actions/cache/restore@v6.1.0
       with:
         path: |
           target/device-cargo
           target/device
-        key: package-device-${{ hashFiles('Cargo.lock', 'crates/bliti/Containerfile') }}-${{ github.sha }}
+        key: package-device-${{ steps.key.outputs.inputs }}-${{ github.sha }}
         restore-keys: |
-          package-device-${{ hashFiles('Cargo.lock', 'crates/bliti/Containerfile') }}-
+          package-device-${{ steps.key.outputs.inputs }}-
           package-device-
     - name: Build
       shell: bash
@@ -34,7 +37,7 @@ runs:
         path: |
           target/device-cargo
           target/device
-        key: package-device-${{ hashFiles('Cargo.lock', 'crates/bliti/Containerfile') }}-${{ github.sha }}
+        key: package-device-${{ steps.key.outputs.inputs }}-${{ github.sha }}
     - name: Test
       shell: bash
       run: packaging/deb/test.sh target/deb/bliti_*_arm64.deb

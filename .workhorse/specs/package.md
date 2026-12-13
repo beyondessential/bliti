@@ -97,7 +97,7 @@ Where the system the package is installed into is not running, as in building an
 
 A system runs bliti as a Tamanu Iti, and upgrades it, only once whoever installs the package has also:
 
-- added BES Tools as a source of packages, at `https://tools.ops.tamanu.io/apt` in the suite `stable` and the component `main`, trusted by the key BES Tools publishes at `https://tools.ops.tamanu.io/apt/bes-tools.gpg.key`;
+- added BES Tools as a source of packages, at `https://tools.ops.tamanu.io/apt` in the suite `stable` and the component `main`, trusted by the key BES Tools publishes at `https://tools.ops.tamanu.io/apt/bes-tools.gpg.key`, checked against the fingerprint BES Tools publishes for it;
 - installed the fleet's options at `/etc/bliti/daemon.env`;
 - put each service of [The network's services](provisioning/disk.md#the-networks-services) in its state;
 - enabled `bliti.service`.
@@ -108,6 +108,11 @@ A version MUST be published only from a tag `v<version>` on `beyondessential/bli
 
 A tag whose version is not the daemon's MUST publish nothing, saying so.
 
+A tag naming a commit that is not on the default branch MUST publish nothing, saying so, and MUST NOT run anything that commit carries.
+
+> [!NOTE]
+> A tag is only a name, and anyone who can push one can point it at any commit. Without this, a tag off a branch of someone's own hands a root-installed package to every Iti, and runs that commit's build scripts on the way.
+
 A version once handed to BES Tools MUST NOT be replaced: handing over a version already handed over MUST fail, and leave the package already there as it was.
 
 The package of each version MUST have an attestation of the build that made it, published beside the build.
@@ -116,6 +121,6 @@ The package of each version MUST have an attestation of the build that made it, 
 
 The package MUST be published to BES Tools, in the suite `stable` and the component `main`, signed with BES Tools' key.
 
-A version MUST be handed to BES Tools by uploading its package as `s3://bes-ops-tools/bliti/<version>/bliti-aarch64-<version>.deb`, from where BES Tools takes it into the repository.
+A version MUST be handed to BES Tools by uploading its package as `s3://bes-ops-tools/bliti/<version>/bliti-aarch64-<version>.deb`, `<version>` being the package's own version, from where BES Tools takes it into the repository.
 
 Every version published MUST stay in the repository.
