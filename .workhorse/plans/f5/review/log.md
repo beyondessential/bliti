@@ -82,3 +82,31 @@ Fixed, in three groups over disjoint trees:
 PKG gained three criteria to match: the S3 key names the package's own version, a tag naming a commit off the default branch publishes nothing and runs nothing that commit carries, and the installer checks the signing key against a published fingerprint. The fingerprint itself still has to come from whoever runs BES Tools.
 
 Not folded: `services/read-files-test.sh`, `packaging/deb/checks.sh` and `provision/test.sh` each carry their own `pass`/`fail`/`check`. They sit in three separate trees, which is how the repository already had it, and collapsing them would pull `provision/` into the change for no gain.
+
+## Between rounds 2 and 3
+
+The user settled the round-2 critical: where the bliti package owns the paths, the `software` step is done once its files are in place, and leaves them to dpkg. PDSK gained the criterion, and the step reads `/var/lib/dpkg/info/bliti.list` to know which paths are the package's.
+
+## Round 3
+
+Reviewers: bugs (Sonnet), security (Opus), design and architecture (Opus), repository conventions (Sonnet), test coverage (Sonnet). Each brief carried rounds 1 and 2's decisions and the rejections, and put round 2's fixes and the new ownership rule in scope.
+
+Findings: the five reported 2 critical, 21 suggestion and 21 nit. Confirming and folding the duplicates left 2 critical, 11 suggestion and 16 nit; two nits shared a file and line with a suggestion and were folded into it. No prompt-injection text, and `AGENTS.md` is unchanged.
+
+The two criticals:
+
+- PDSK's new exception for the package's files sat beside three older sentences still requiring the medium's bytes everywhere, so the code met one MUST by breaking another.
+- A `push` workflow runs the tagged commit's own `release.yml`, so the "tag is on main" check only stops a tag pushed by mistake: a tag pushed to publish a commit of someone's own brings a copy without it. PKG's "MUST NOT run anything that commit carries" could not be met by a step.
+
+Triage: five themes to fix and one to skip.
+
+- **Package-owned files** (fix): the PDSK wording, and ownership keyed on the exact `install ok installed` string, which missed a held package and one an upgrade left unpacked or half-configured, and let an unreadable database count as "not installed".
+- **Release trust boundary** (fix): the upload now names a `release` environment, as `cd.yml`'s production does; PKG states the control as who may create a `v*` tag and the role trusting only such a release. The build checkouts stop persisting the token the build container could read, and the README checks BES Tools' key before trusting it. The settings themselves (tag ruleset, environment, role subject) are recorded as needing a card.
+- **The layout reader** (fix): its test now runs from `just read-files-test` and in CI; it refuses trailing slashes, duplicate paths and writable modes, and prints nothing unless every row passes.
+- **Package test gaps** (fix): an upgrade in a system being built, verbs matched anywhere in a call, every program a unit starts and bluetoothd's config file checked as installed, `$BLITI_DAEMON_ARGS` passed and set, and each watched file tied to its one restart. The test cases follow.
+- **Script tidy-ups** (fix): an unterminated last line kept, a loop variable scoped, a dead assignment and a restating comment dropped.
+- **Left as they are** (skip): `daemon.env` restored beside a newer binary (the interview made it the fleet's, not the package's); the services table staying in PDSK until G5; the release gates untested as scripts (now a backstop behind settings); the build job's explicit permissions; the version computed through one script twice; restart ordering (dpkg's own); the provisioning unit's path (the image's tests).
+
+Checkpoint at the cap: shellcheck clean over every changed script (only `provision/build.sh`'s existing SC2336), actionlint clean on the three workflows, `services/read-files-test.sh` 34 of 34, `cargo test -p bliti` 1167 passing, `just deb` builds, and `packaging/deb/test.sh` passes 66 of 67 against an amd64 repack, the one failure being "it is for arm64 alone". Each new check was shown to go red against a doctored package or a reverted fix.
+
+The run ends at the cap with round 3's findings fixed but no clean round to confirm them.
