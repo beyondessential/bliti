@@ -110,7 +110,7 @@ check "the daemon is not enabled" test ! -e /etc/systemd/system/multi-user.targe
 cat >/usr/local/sbin/systemctl <<'EOF'
 #!/bin/sh
 echo "$*" >>/tmp/calls
-# A call naming anything /tmp/systemctl-fails holds fails, as a real one does where the service
+# A call naming any word listed in /tmp/systemctl-fails fails, as a real one does where the service
 # refuses its configuration or the daemon crash-loops.
 for word in $(cat /tmp/systemctl-fails 2>/dev/null); do
 	case " $* " in

@@ -36,3 +36,13 @@ Triage: five themes and six standing on their own.
 Filed on #G5, not here: a disk provisioned before this change keeps `/etc/systemd/system/bliti.service` pointing at `/usr/local/bin/bliti`, which shadows the new `/usr/lib` unit, so such a device silently goes on running the stale daemon.
 
 Not filed, kept here as measurement and taste: `packaging/deb/test.sh` starting a container per check (inherent to the helper), and the design reviewer's preference for a shorter `services/README.md`.
+
+Fixed, in three commits over disjoint trees:
+
+- The provisioning side: `provision/test.sh` restates the eight-row layout literally again, `install_layout` fails on a name `services/files` does not hold, `install-device` installs to `/usr/bin/bliti` with no probe, and the `daemon.env` header is rewrapped.
+- The release side: the build job checks `git merge-base --is-ancestor` against `origin/main` before running anything the tagged commit carries, holds `contents: read` alone, and attests from a job that checks nothing out. The runner-side `--version` step is gone, and the device build, its cache and the package test moved into `.github/actions/build-deb`, which `ci.yml` and `release.yml` both call. `provision-image.yml` was left out of it: a different cache prefix, build and test, which the action could only cover through four inputs.
+- The packaging side: the `systemctl` calls carry `|| true` as debhelper's snippets do, the substitution fails the build on a missing sentinel and no longer runs over `prerm`, and every field of `services/files` is checked before it reaches `install -m` or a root-run script.
+
+The install test now covers the first of those: its fake `systemctl` fails for any unit named in a file the check writes, and the new section makes `daemon-reload` and a watched restart fail across an upgrade and the stop and restarts fail across `dpkg -r` and `dpkg -P`. Checked against a copy of the package with every `|| true` stripped: six of the seven new checks fail there.
+
+Corrected during the round: the cache finding was wrong, the restore-keys it asks for having been in the block all along. Skipped as wrong, and the reason I first skipped it with was withdrawn.
