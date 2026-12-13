@@ -7,7 +7,9 @@
 
 use std::{
 	fmt,
-	sync::{Arc, Mutex, PoisonError},
+	io::Error,
+	pin::pin,
+	sync::{Arc, Mutex, MutexGuard, PoisonError},
 	time::Duration,
 };
 
@@ -223,7 +225,7 @@ impl Bluetooth {
 		self.inner.state.subscribe()
 	}
 
-	fn changing(&self) -> std::sync::MutexGuard<'_, ()> {
+	fn changing(&self) -> MutexGuard<'_, ()> {
 		self.inner
 			.changing
 			.lock()
@@ -368,7 +370,7 @@ impl Bluetooth {
 		};
 		// spec: BTC the refusal says the change could not be kept, and no more: what the device's
 		// filesystem is doing is nothing the peer asked for or can act on, and the log line has it.
-		let unkept = |err: std::io::Error| {
+		let unkept = |err: Error| {
 			tracing::error!(%act, %err, "cannot keep the Bluetooth change asked for");
 			CannotAct {
 				at: path(&[]),
@@ -444,7 +446,7 @@ where
 
 	// Read in a future of its own, so a message half read is never abandoned for another event.
 	let (received, mut messages) = mpsc::unbounded_channel();
-	let mut reading = std::pin::pin!(async move {
+	let mut reading = pin!(async move {
 		loop {
 			match read_message(&mut reader).await {
 				Ok(Some(raw)) => {

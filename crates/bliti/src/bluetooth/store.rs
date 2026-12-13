@@ -6,8 +6,8 @@
 //! opened at, so it outlasts a restart of bliti and a reboot clears it.
 
 use std::{
-	fs, io,
-	io::Write,
+	fs,
+	io::{self, Write},
 	path::{Path, PathBuf},
 };
 
