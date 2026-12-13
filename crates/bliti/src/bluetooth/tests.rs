@@ -341,31 +341,36 @@ async fn a_power_act_under_way_refuses_bluetooth_acts() {
 	assert!(bluetooth.state().on, "nothing changed");
 }
 
-/// A change the device cannot keep is refused at the whole message and not made (BTC).
+/// A change the device cannot keep is refused at the whole message and not made, saying nothing of
+/// why the device could not keep it (BTC).
 #[tokio::test]
 async fn a_change_that_cannot_be_kept_is_refused() {
 	let directory = tempfile::tempdir().unwrap();
-	// A directory that cannot be written holds no setting, so the device reads as on and the change
-	// is the first write.
-	let kept = directory.path().join("lib");
-	std::fs::create_dir(&kept).unwrap();
-	std::fs::set_permissions(&kept, std::os::unix::fs::PermissionsExt::from_mode(0o555)).unwrap();
-	if std::fs::write(kept.join("probe"), b"").is_ok() {
-		// Whoever runs this writes a read-only directory regardless, so no write here can fail.
-		return;
-	}
+	// A directory where the file should be cannot be read as a setting, which holds Bluetooth off,
+	// nor replaced by one, which is what no change can be kept.
+	std::fs::create_dir(directory.path().join("bluetooth.json")).unwrap();
 	let (clock, _) = clock(0);
 	let controller = controller();
 	let bluetooth = Bluetooth::load(
-		Setting::new(kept.join("bluetooth.json")),
+		Setting::new(directory.path().join("bluetooth.json")),
 		Window::new(directory.path().join("window.json")),
 		controller.clone(),
 		clock,
 	);
-	let refused = bluetooth.ask("turn-off", &Peer::default()).unwrap_err();
-	assert_eq!(refused.at, "$");
-	assert!(bluetooth.state().on);
-	assert_eq!(controller.busy(), None, "the slot is let go");
+	bluetooth.press();
+	let open = off(bluetooth.state().window);
+	assert!(open.window.is_some(), "a window is open");
+
+	for act in ["turn-on", "turn-off"] {
+		let refused = bluetooth.ask(act, &Peer::default()).unwrap_err();
+		assert_eq!(refused.at, "$");
+		assert_eq!(
+			refused.reason, "the device could not keep the change",
+			"nothing of the device's filesystem reaches the peer"
+		);
+		assert_eq!(bluetooth.state(), open, "nothing changed");
+		assert_eq!(controller.busy(), None, "the slot is let go");
+	}
 }
 
 /// Only the daemon reads what is kept: whether a device is off the air, and whether a window is

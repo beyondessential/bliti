@@ -366,9 +366,14 @@ impl Bluetooth {
 			at: path(&[]),
 			reason: format!("the device is already {}", going.doing()),
 		};
-		let unkept = |err: std::io::Error| CannotAct {
-			at: path(&[]),
-			reason: format!("the device could not keep the change: {err}"),
+		// spec: BTC the refusal says the change could not be kept, and no more: what the device's
+		// filesystem is doing is nothing the peer asked for or can act on, and the log line has it.
+		let unkept = |err: std::io::Error| {
+			tracing::error!(%act, %err, "cannot keep the Bluetooth change asked for");
+			CannotAct {
+				at: path(&[]),
+				reason: "the device could not keep the change".to_owned(),
+			}
 		};
 		let setting = &self.inner.setting;
 		// The slot is let go again where the change cannot be kept, since it is dropped unanswered.
