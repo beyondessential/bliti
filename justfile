@@ -113,6 +113,12 @@ deb: (build-device "dist")
 deb-test: deb
 	packaging/deb/test.sh target/deb/bliti_*_arm64.deb
 
+# Needs nothing but bash.
+#
+# Check that services/read-files passes the layout and refuses rows the builders must not act on.
+read-files-test:
+	services/read-files-test.sh
+
 # Build the daemon, install it on a device at /usr/bin/bliti, where the package lays it out, and
 # restart it.
 install-device host: build-device

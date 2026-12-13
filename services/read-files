@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Print the rows of <file>, services/files beside this script unless another is named, one to a line
 # as `file path mode unit`, with comments and blank lines dropped. Refuses the whole layout, saying
-# which row and why, where a field is not what the builders may use.
+# which row and why, where a field is not what the builders may use, and printing nothing.
 #
 # Both builders read the layout through here, and both run with the power to act on a row they are
 # given: the mode reaches `install -m`, the path is pasted under a staging or image root, and the
@@ -23,22 +23,28 @@ bad() {
 	exit 1
 }
 
-rows=0
+seen=$'\n'
+rows=()
 while read -r file path mode unit; do
 	[[ $file =~ $plain ]] || bad "'$file' is not a plain file name"
 	[[ $mode =~ ^[0-7][0-7][0-7]$ ]] || bad "'$mode' is not three octal digits"
+	[[ $mode =~ ^.[0145][0145]$ ]] || bad "'$mode' is writable by group or others"
 	[[ $unit == - || $unit =~ ^[A-Za-z0-9][A-Za-z0-9._@-]*\.[a-z]+$ ]] ||
 		bad "'$unit' is neither '-' nor a unit name"
+	# `read -a` drops a trailing empty component, so a trailing slash is caught here.
+	[[ $path != */ ]] || bad "'$path' ends in a slash"
 	IFS=/ read -r -a components <<<"$path"
 	for component in "${components[@]}"; do
 		[[ $component =~ $plain ]] ||
 			bad "'$path' is not a relative path of plain components"
 	done
-	printf '%s %s %s %s\n' "$file" "$path" "$mode" "$unit"
-	rows=$((rows + 1))
+	[[ $seen != *$'\n'"$path"$'\n'* ]] || bad "'$path' is named by an earlier row too"
+	seen+=$path$'\n'
+	rows+=("$file $path $mode $unit")
 done < <(grep -v -e '^#' -e '^\s*$' "$files")
 
-((rows)) || {
+((${#rows[@]})) || {
 	echo "$files: lists no file to install" >&2
 	exit 1
 }
+printf '%s\n' "${rows[@]}"

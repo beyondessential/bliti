@@ -4,8 +4,9 @@
 # by the provisioning image, which lays the Iti's software out the same way (PDSK). The daemon itself
 # installs at /usr/bin/bliti, mode 755, which each build does for itself.
 #
-# bliti's own units restart nothing of their own: `-` because postinst restarts the daemon on every
-# install, upgrade and removal anyway, not because nothing reads them.
+# bliti's own units restart nothing of their own: `-` because postinst restarts bliti.service on
+# every configure anyway, and the daemon starts its hostapd instances itself, not because nothing
+# reads them.
 #
 # file in services/              path in the system                                         mode  restarts
 bliti.service                    usr/lib/systemd/system/bliti.service                        644   -

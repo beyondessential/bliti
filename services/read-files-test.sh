@@ -51,17 +51,24 @@ echo "# rows it takes"
 check "a plain row" reads "$good"
 check "a row that restarts nothing" reads 'bliti.service usr/lib/systemd/system/bliti.service 644 -'
 check "a templated unit" reads 'bliti-hostapd@.service usr/lib/systemd/system/bliti-hostapd@.service 644 -'
+check "a mode only its owner reads" reads 'bliti.service usr/lib/systemd/system/bliti.service 600 -'
+check "a mode its group reads and runs" reads 'bliti.service usr/lib/systemd/system/bliti.service 750 -'
 
 echo "# modes it refuses"
 check "a setuid mode" refuses 'bliti.service usr/lib/systemd/system/bliti.service 4755 -'
 check "a mode that is not octal" refuses 'bliti.service usr/lib/systemd/system/bliti.service 8ad -'
 check "a mode of two digits" refuses 'bliti.service usr/lib/systemd/system/bliti.service 44 -'
+check "a mode anyone writes" refuses 'bliti.service usr/lib/systemd/system/bliti.service 666 -'
+check "a mode anyone writes and runs" refuses 'bliti.service usr/lib/systemd/system/bliti.service 777 -'
+check "a mode its group writes" refuses 'bliti.service usr/lib/systemd/system/bliti.service 664 -'
 
 echo "# paths it refuses"
 check "a path climbing out of the root" refuses 'bliti.service ../../../etc/cron.d/x 644 -'
 check "a path with a .. component" refuses 'bliti.service usr/../../etc/cron.d/x 644 -'
 check "an absolute path" refuses 'bliti.service /etc/cron.d/x 644 -'
 check "a path with a quote in it" refuses "bliti.service usr/lib/x';reboot;' 644 -"
+check "a path ending in a slash" refuses 'bliti.service usr/lib/x/ 644 -'
+check "a path two rows name" refuses "$good" 'bliti-iwd-dropin.conf usr/lib/systemd/system/bliti.service 644 -'
 
 echo "# sources it refuses"
 check "a source outside services/" refuses '../../COPYING usr/lib/systemd/system/x.service 644 -'
@@ -79,6 +86,8 @@ reads 'bliti.service usr/lib/x 4755 -' || true
 check "it names the row it refused" said "bliti.service usr/lib/x 4755 -"
 check "it says what was wrong with it" said "is not three octal digits"
 check "it installs none of a layout it refused" printed 0
+reads "$good" 'bliti.service usr/lib/x 644 bluetooth' || true
+check "it prints none of the rows before the one it refused" printed 0
 
 echo "# layouts it refuses"
 no_file() { ! "$reader" "$work/no-such-file" 2>/dev/null; }
