@@ -21,6 +21,7 @@ use tokio::{
 };
 
 use crate::{
+	password::{self, Lock},
 	sampler::{IDLE_STOP, Sampler},
 	session::{Peer, SessionError},
 };
@@ -242,7 +243,12 @@ impl Drop for Slot {
 }
 
 /// Serve a Tamanu stream a client opened with `tamanu`, until it ends (TMU, "The exchange").
-pub async fn serve<S>(stream: &mut S, tamanu: &Tamanu, peer: &Peer) -> Result<(), SessionError>
+pub async fn serve<S>(
+	stream: &mut S,
+	tamanu: &Tamanu,
+	peer: &Peer,
+	lock: &Lock,
+) -> Result<(), SessionError>
 where
 	S: futures::AsyncRead + AsyncWrite + Unpin,
 {
@@ -284,6 +290,10 @@ where
 				};
 				let raw = message.map_err(|err| SessionError::Fault(err.to_string()))?;
 				match read::<Message>(&raw) {
+					// spec: CPW
+					Ok(Reading::Message(Message::TamanuAct { act })) if !lock.unlocked() => {
+						send(&mut writer, &password::locked("tamanu", &act, peer)).await?;
+					}
 					Ok(Reading::Message(Message::TamanuAct { act })) => match tamanu.ask(&act, peer) {
 						Ok(slot) => {
 							send(&mut writer, &Message::TamanuAccepted).await?;

@@ -8,7 +8,7 @@
 use std::{io, pin::pin};
 
 use bliti_core::channel::{
-	config::{Failure, Invalid, Outcome, path},
+	config::{Failure, Invalid, Outcome, path, secrets},
 	envelope::{Reading, read},
 	messages::Message,
 	stream::{read_message, write_message},
@@ -22,7 +22,10 @@ use super::{
 	holders::Registration,
 	task::{Act, Command},
 };
-use crate::session::SessionError;
+use crate::{
+	password::{self, Lock},
+	session::{Peer, SessionError},
+};
 
 /// The messages of a stream, read so that a read in progress survives the reader being raced against
 /// a change and losing.
@@ -92,6 +95,12 @@ struct Open {
 	/// The revision of the configuration last sent.
 	revision: Option<u64>,
 	reported: Option<Reported>,
+	/// The channel's lock, which decides whether the configuration's secrets are sent (NET, CPW).
+	lock: Lock,
+	unlocks: watch::Receiver<bool>,
+	/// Whether the configuration last sent carried its secrets.
+	revealed: bool,
+	peer: Peer,
 }
 
 /// What a session waits on, away from the borrow of its parts.
@@ -106,6 +115,8 @@ pub(super) async fn serve<S>(
 	commands: mpsc::UnboundedSender<Command>,
 	snapshot: watch::Receiver<Snapshot>,
 	registration: Registration,
+	lock: Lock,
+	peer: Peer,
 ) -> Result<(), SessionError>
 where
 	S: AsyncRead + AsyncWrite + Unpin,
@@ -120,6 +131,10 @@ where
 		told: None,
 		revision: None,
 		reported: None,
+		unlocks: lock.watch(),
+		lock,
+		revealed: false,
+		peer,
 	};
 	let result = open.converse(&mut writer, &mut incoming).await;
 	tracing::info!("configuration session ended");
@@ -152,11 +167,14 @@ impl Open {
 		}
 	}
 
-	/// Resolve once what a session tells has changed: the configuration held, or which session holds it.
+	/// Resolve once what a session tells has changed: the configuration held, which session holds it,
+	/// or whether the channel is unlocked.
 	async fn changed(&mut self) -> Result<(), SessionError> {
 		tokio::select! {
 			changed = self.snapshot.changed() => changed.map_err(|_| stopped()),
 			changed = self.registration.changed() => changed.map_err(|_| stopped()),
+			// Never ends while the channel's lock does, which outlives the session.
+			Ok(()) = self.unlocks.changed() => Ok(()),
 		}
 	}
 
@@ -175,14 +193,24 @@ impl Open {
 			self.told = Some(snapshot.capabilities.clone());
 		}
 
-		let configured = resend || self.revision != Some(snapshot.held.revision);
+		// Sent again once the channel is unlocked, so the client holds the secrets it was not sent (CFG).
+		let revealed = self.lock.unlocked();
+		let configured =
+			resend || self.revision != Some(snapshot.held.revision) || revealed != self.revealed;
 		if configured {
+			// spec: NET
+			let document = if revealed {
+				snapshot.held.document.clone()
+			} else {
+				secrets::withhold(&snapshot.held.document)
+			};
 			let message = Message::Configuration {
-				document: snapshot.held.document.clone(),
+				document,
 				capabilities: capabilities.take(),
 			};
 			send(writer, &message).await?;
 			self.revision = Some(snapshot.held.revision);
+			self.revealed = revealed;
 		}
 		let Some(attachments) = snapshot.attachments else {
 			// Not yet known for the configuration just held; sent once it is.
@@ -274,7 +302,10 @@ impl Open {
 			| Message::Provision
 			| Message::ProvisionState { .. }
 			| Message::ProvisionAct { .. }
-			| Message::ProvisionAccepted => {
+			| Message::ProvisionAccepted
+			| Message::Unlock { .. }
+			| Message::Unlocked
+			| Message::Locked => {
 				// Nothing a configuration session does anything about, which MSG makes a no-op.
 				tracing::debug!("a message the configuration session has nothing to do about");
 			}
@@ -283,14 +314,26 @@ impl Open {
 	}
 
 	/// Propose `document` to the task. A proposal it saves is told back by the `configuration` it
-	/// publishes; one it refuses is answered with `cannot-configure` and the configuration held, unchanged.
+	/// publishes; one it refuses is answered with `cannot-configure` and the configuration held,
+	/// unchanged. On a channel not unlocked, it is answered `locked` alone (CPW).
 	async fn propose<W: AsyncWrite + Unpin>(
 		&mut self,
 		document: Map<String, Json>,
 		writer: &mut W,
 	) -> Result<(), SessionError> {
+		// spec: CPW
+		if !self.lock.unlocked() {
+			return send(
+				writer,
+				&password::locked("configure", "configuration", &self.peer),
+			)
+			.await;
+		}
 		let refused = if self.registration.busy() {
 			Some(Invalid::at(path(&[]), BUSY))
+		} else if let Err(invalid) = secrets::check_none_withheld(&document) {
+			// spec: NET
+			Some(invalid)
 		} else {
 			let (reply, answer) = oneshot::channel();
 			self.commands

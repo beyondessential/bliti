@@ -9,6 +9,7 @@ use tokio::sync::Semaphore;
 use tokio_util::compat::{Compat, TokioAsyncReadCompatExt};
 
 use super::*;
+use crate::password::Gate;
 use fake::{DEGRADED, Fake, RUNNING, STOPPED};
 use state::State;
 
@@ -89,7 +90,7 @@ async fn open(tamanu: &Tamanu) -> (Client, Vec<String>) {
 	let tamanu = tamanu.clone();
 	let serving = tokio::spawn(async move {
 		let mut device = device.compat();
-		let _ = serve(&mut device, &tamanu, &Peer::default()).await;
+		let _ = serve(&mut device, &tamanu, &Peer::default(), &Gate::open().lock()).await;
 	});
 	let (reader, writer) = client.compat().split();
 	let mut client = Client {

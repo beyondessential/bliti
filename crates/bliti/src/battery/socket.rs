@@ -113,7 +113,7 @@ async fn connection(stream: UnixStream, supply: &Supply) -> Result<(), SessionEr
 				peer.name(name, version);
 			}
 			Ok(Reading::Message(Message::Curve)) => {
-				return serve(incoming, &mut writer, Carrier::Socket, supply, &peer).await;
+				return serve(incoming, &mut writer, Carrier::Socket, supply, &peer, None).await;
 			}
 			Ok(Reading::Message(_)) => {
 				tracing::debug!("a message before the curve stream is opened; nothing to do");

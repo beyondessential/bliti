@@ -903,3 +903,31 @@ fn an_answer_does_not_show_in_a_messages_debug_output() {
 	};
 	assert!(!format!("{answer:?}").contains("hunter2"));
 }
+
+/// The unlock stream's messages round trip, `locked` answers on any stream, and the password never
+/// reaches a debug rendering (CPW).
+#[test]
+fn the_control_password_messages_round_trip() {
+	let unlock = Message::Unlock {
+		password: Secret::new("correct horse"),
+	};
+	for message in [
+		unlock.clone(),
+		Message::Unlocked,
+		Message::Locked,
+		Message::CannotAct {
+			act: "unlock".to_owned(),
+			at: "$['password']".to_owned(),
+			reason: "the password is wrong".to_owned(),
+		},
+	] {
+		let json = message.to_json();
+		assert_eq!(read(&json).unwrap(), Reading::Message(message.clone()));
+		assert_eq!(round_trip_omissions(&message), Vec::<String>::new());
+	}
+	assert_eq!(
+		String::from_utf8(unlock.to_json()).unwrap(),
+		r#"{"password":"correct horse","type":"unlock"}"#
+	);
+	assert!(!format!("{unlock:?}").contains("correct horse"));
+}

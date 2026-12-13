@@ -299,9 +299,22 @@ pub enum Message {
 
 	/// A device's answer that it will carry out the provisioning act asked for (PRS).
 	ProvisionAccepted,
+
+	/// A client asking a device to unlock the channel with the control password (CPW).
+	Unlock {
+		/// The control password.
+		password: Secret,
+	},
+
+	/// A device's answer that the channel is unlocked (CPW).
+	Unlocked,
+
+	/// A device's answer to a request the channel must be unlocked for (CPW).
+	Locked,
 }
 
-/// Something a message carries that must not reach a log: an auth key or a login link (TSC).
+/// Something a message carries that must not reach a log: an auth key or a login link (TSC), or
+/// the control password (CPW).
 ///
 /// Its [`fmt::Debug`] says nothing of what it holds, so a message that is logged with `{:?}` does not
 /// spill it.
@@ -607,6 +620,16 @@ impl Message {
 					);
 				}
 			}
+			Self::Unlock { password } => {
+				map.insert("type".to_owned(), "unlock".into());
+				map.insert("password".to_owned(), password.expose().into());
+			}
+			Self::Unlocked => {
+				map.insert("type".to_owned(), "unlocked".into());
+			}
+			Self::Locked => {
+				map.insert("type".to_owned(), "locked".into());
+			}
 			Self::ProvisionAccepted => {
 				map.insert("type".to_owned(), "provision-accepted".into());
 			}
@@ -795,6 +818,11 @@ impl<'de> Visitor<'de> for MessageVisitor {
 				},
 			}),
 			"provision-accepted" => Ok(Message::ProvisionAccepted),
+			"unlock" => Ok(Message::Unlock {
+				password: Secret::new(string(&map, "password")?),
+			}),
+			"unlocked" => Ok(Message::Unlocked),
+			"locked" => Ok(Message::Locked),
 			other => Err(de::Error::custom(format!("unknown message type {other:?}"))),
 		}
 	}
@@ -941,6 +969,9 @@ impl MessageSet for Message {
 			"provision-state",
 			"provision-act",
 			"provision-accepted",
+			"unlock",
+			"unlocked",
+			"locked",
 		]
 	}
 

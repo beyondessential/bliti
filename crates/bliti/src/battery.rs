@@ -24,6 +24,7 @@ use crate::{
 		Supply, Unchanged,
 		curve::{self, Document},
 	},
+	password::{self, Lock},
 	session::{Peer, SessionError},
 };
 
@@ -41,13 +42,22 @@ pub async fn serve_stream<S>(
 	stream: &mut S,
 	supply: &Supply,
 	peer: &Peer,
+	lock: &Lock,
 ) -> Result<(), SessionError>
 where
 	S: AsyncRead + AsyncWrite + Unpin,
 {
 	let (reader, mut writer) = stream.split();
 	let incoming = std::pin::pin!(incoming(reader, Carrier::Channel));
-	serve(incoming, &mut writer, Carrier::Channel, supply, peer).await
+	serve(
+		incoming,
+		&mut writer,
+		Carrier::Channel,
+		supply,
+		peer,
+		Some(lock),
+	)
+	.await
 }
 
 /// Serve a curve stream whose opening `curve` has been read, until it ends (CRV, "The curve
@@ -57,12 +67,16 @@ where
 /// every `reset` with `accepted` or `cannot-act`,
 /// and sends `curves` again each time the curve document changes. The stream that asked for a change
 /// is answered first and then sent the `curves` it brought about, as every other stream is.
+///
+/// A channel's `lock` answers `load` and `reset` with `locked` until the channel is unlocked (CPW).
+/// The device's own command line has none, being at the device.
 async fn serve<I, W>(
 	mut incoming: I,
 	writer: &mut W,
 	carrier: Carrier,
 	supply: &Supply,
 	peer: &Peer,
+	lock: Option<&Lock>,
 ) -> Result<(), SessionError>
 where
 	I: Stream<Item = io::Result<Vec<u8>>> + Unpin,
@@ -96,6 +110,13 @@ where
 					Ok(Reading::Message(Message::Curve)) => {
 						let current = changes.borrow_and_update().clone();
 						send(writer, carrier, &curves(current.as_ref())).await?;
+					}
+					// spec: CPW
+					Ok(Reading::Message(message @ (Message::Load { .. } | Message::Reset)))
+						if lock.is_some_and(|lock| !lock.unlocked()) =>
+					{
+						let asked = if matches!(message, Message::Load { .. }) { "load" } else { "reset" };
+						send(writer, carrier, &password::locked("curve", asked, peer)).await?;
 					}
 					Ok(Reading::Message(Message::Load { document })) => {
 						let answer = settle("load", load(supply, document).await, carrier, peer);

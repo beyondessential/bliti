@@ -15,6 +15,7 @@ use crate::{
 
 mod case;
 mod curve;
+mod password;
 
 fn keys(byte: u8) -> DeviceKeys {
 	Root::from_bytes([byte; 32]).device_keys()
@@ -54,6 +55,18 @@ async fn paired_in(
 	supply: Supply,
 	case: Case,
 ) -> Streams {
+	paired_behind(keys, controller, supply, case, Gate::open()).await
+}
+
+/// Open a client against a device session that shares `controller`, `supply` and `case`, behind
+/// `gate` (CPW).
+async fn paired_behind(
+	keys: &DeviceKeys,
+	controller: Controller,
+	supply: Supply,
+	case: Case,
+	gate: Gate,
+) -> Streams {
 	let (client_side, device_side) = tokio::io::duplex(1 << 16);
 	let device_keys = keys.clone();
 	let configurator = inert().await;
@@ -68,6 +81,7 @@ async fn paired_in(
 			Tailscale::none(),
 			Tamanu::none(),
 			case,
+			gate,
 		)
 		.await;
 	});
@@ -296,6 +310,7 @@ async fn a_client_with_the_wrong_code_cannot_open_a_session() {
 			Tailscale::none(),
 			Tamanu::none(),
 			Case::none(),
+			Gate::open(),
 		)
 		.await
 	});
@@ -336,6 +351,7 @@ async fn the_right_token_with_the_wrong_fingerprint_cannot_open_a_session() {
 			Tailscale::none(),
 			Tamanu::none(),
 			Case::none(),
+			Gate::open(),
 		)
 		.await
 	});
@@ -479,6 +495,7 @@ async fn dropping_a_session_ends_the_configuration_session_it_held() {
 				Tailscale::none(),
 				Tamanu::none(),
 				Case::none(),
+				Gate::open(),
 			)
 			.await;
 		})
@@ -519,6 +536,7 @@ async fn dropping_a_session_ends_the_configuration_session_it_held() {
 				Tailscale::none(),
 				Tamanu::none(),
 				Case::none(),
+				Gate::open(),
 			)
 			.await;
 		}
@@ -811,6 +829,7 @@ async fn a_change_in_tailscale_is_a_change_in_the_facts() {
 		&Tamanu::none(),
 		&Supply::default(),
 		&Case::none(),
+		&Gate::open(),
 	);
 	let state = |facts: &[Entry]| {
 		facts
@@ -827,6 +846,7 @@ async fn a_change_in_tailscale_is_a_change_in_the_facts() {
 		&Tamanu::none(),
 		&Supply::default(),
 		&Case::none(),
+		&Gate::open(),
 	);
 	assert_eq!(state(&after), Some(serde_json::json!("stopped")));
 	assert!(!same_facts(&before, &after));
@@ -836,7 +856,8 @@ async fn a_change_in_tailscale_is_a_change_in_the_facts() {
 			&tailscale,
 			&Tamanu::none(),
 			&Supply::default(),
-			&Case::none()
+			&Case::none(),
+			&Gate::open(),
 		)
 	));
 
@@ -845,7 +866,8 @@ async fn a_change_in_tailscale_is_a_change_in_the_facts() {
 			&Tailscale::none(),
 			&Tamanu::none(),
 			&Supply::default(),
-			&Case::none()
+			&Case::none(),
+			&Gate::open(),
 		)
 		.iter()
 		.all(|fact| !fact.name.starts_with("tailscale"))
@@ -876,6 +898,7 @@ async fn a_change_in_tamanu_is_a_change_in_the_facts() {
 		&tamanu,
 		&Supply::default(),
 		&Case::none(),
+		&Gate::open(),
 	);
 	assert_eq!(state(&before), Some(serde_json::json!("running")));
 
@@ -886,6 +909,7 @@ async fn a_change_in_tamanu_is_a_change_in_the_facts() {
 		&tamanu,
 		&Supply::default(),
 		&Case::none(),
+		&Gate::open(),
 	);
 	assert_eq!(state(&after), Some(serde_json::json!("stopped")));
 	assert!(!same_facts(&before, &after));
@@ -902,6 +926,7 @@ async fn a_change_in_tamanu_is_a_change_in_the_facts() {
 			&Tamanu::none(),
 			&Supply::default(),
 			&Case::none(),
+			&Gate::open(),
 		)),
 		3
 	);

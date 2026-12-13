@@ -21,6 +21,7 @@ use serde_json::{Map, Value as Json};
 
 use self::Segment::{Index, Name};
 
+pub mod secrets;
 #[cfg(test)]
 mod tests;
 

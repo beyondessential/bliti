@@ -392,6 +392,11 @@ pub fn message() -> impl Strategy<Value = Message> {
 				value,
 			}),
 		1 => Just(Message::ProvisionAccepted),
+		1 => "[ -~]{0,16}".prop_map(|password| Message::Unlock {
+			password: Secret::new(password),
+		}),
+		1 => Just(Message::Unlocked),
+		1 => Just(Message::Locked),
 	]
 }
 

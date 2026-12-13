@@ -12,7 +12,8 @@
 //! `power` to the power stream of [`crate::power`], and one whose client sends `curve` to the curve
 //! stream of [`crate::battery`], and one whose client sends `tailscale` to the Tailscale stream of
 //! [`crate::tailscale`], and one whose client sends `tamanu` to the Tamanu stream of
-//! [`crate::tamanu`]. Beyond that it never answers a message on the wire: one it does not
+//! [`crate::tamanu`], and one whose client sends `unlock` to the unlock stream of
+//! [`crate::password`], whose lock every stream on the channel shares. Beyond that it never answers a message on the wire: one it does not
 //! recognise is passed over, one carrying something critical it does not know is refused, one it
 //! knows but has nothing to do about is a no-op, and one that breaks the protocol closes the stream
 //! it arrived on.
@@ -42,6 +43,7 @@ use crate::{
 	battery,
 	facts::{self, Supply, case::Case},
 	network::{self, session::Configurator},
+	password::{self, Gate, Lock},
 	power::{self, Controller, SessionGuard},
 	sampler::{ENDED, Sampler, identity_key},
 	tailscale::{self, Tailscale},
@@ -107,6 +109,7 @@ pub async fn run<S>(
 	tailscale: Tailscale,
 	tamanu: Tamanu,
 	case: Case,
+	gate: Gate,
 ) -> Result<(), SessionError>
 where
 	S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -148,6 +151,7 @@ where
 		&tailscale,
 		&tamanu,
 		&case,
+		&gate,
 		&mut held,
 	)
 	.await;
@@ -180,10 +184,13 @@ async fn converse(
 	tailscale: &Tailscale,
 	tamanu: &Tamanu,
 	case: &Case,
+	gate: &Gate,
 	held: &mut SessionGuard,
 ) -> Result<(), SessionError> {
 	let served: Served = Arc::new(Mutex::new(HashSet::new()));
 	let peer = Peer::default();
+	// Shared by every stream on the channel, and unlocked for as long as the channel lasts (CPW).
+	let lock = gate.lock();
 	// Every stream this session serves, so that dropping the session ends them all. A configuration
 	// session left running would keep holding the configuration against the sessions behind it (CFG).
 	let mut tasks = JoinSet::new();
@@ -215,6 +222,7 @@ async fn converse(
 		let tamanu = tamanu.clone();
 		let supply = supply.clone();
 		let case = case.clone();
+		let gate = gate.clone();
 		tasks.spawn(
 			async move {
 				let mut feed = feed;
@@ -227,6 +235,7 @@ async fn converse(
 					&tamanu,
 					&supply,
 					&case,
+					&gate,
 				)
 				.await
 				{
@@ -262,6 +271,8 @@ async fn converse(
 			tamanu: tamanu.clone(),
 			case: case.clone(),
 			peer: peer.clone(),
+			gate: gate.clone(),
+			lock: lock.clone(),
 		};
 		tasks.spawn(
 			async move {
@@ -294,6 +305,8 @@ struct Context {
 	tamanu: Tamanu,
 	case: Case,
 	peer: Peer,
+	gate: Gate,
+	lock: Lock,
 }
 
 /// Serve one stream a client opened, until it ends. Whatever happens here leaves the other streams
@@ -312,6 +325,8 @@ where
 		tamanu,
 		case,
 		peer,
+		gate,
+		lock,
 	} = context;
 	loop {
 		let raw = match read_message(stream).await {
@@ -333,7 +348,7 @@ where
 			Ok(Reading::Message(Message::Subscribe { topic })) if topic == DEFAULT_TOPIC => {
 				tracing::info!(%topic, "serving a subscription");
 				return serve_default(
-					stream, sampler, served, controller, tailscale, tamanu, supply, case,
+					stream, sampler, served, controller, tailscale, tamanu, supply, case, gate,
 				)
 				.await;
 			}
@@ -349,10 +364,10 @@ where
 				tracing::debug!("a fact or reading from the client; nothing to do about it");
 			}
 			Ok(Reading::Message(Message::Configure)) => {
-				return network::session::serve(stream, configurator).await;
+				return network::session::serve(stream, configurator, lock, peer).await;
 			}
 			Ok(Reading::Message(Message::Power)) => {
-				return power::serve(stream, controller, peer).await;
+				return power::serve(stream, controller, peer, lock).await;
 			}
 			Ok(Reading::Message(Message::Act { .. })) => {
 				// An act on a stream that opened no power stream. Nothing to act on, which MSG makes a
@@ -360,7 +375,7 @@ where
 				tracing::debug!("an act outside a power stream; nothing to do");
 			}
 			Ok(Reading::Message(Message::Tailscale)) => {
-				return tailscale::serve(stream, tailscale, peer).await;
+				return tailscale::serve(stream, tailscale, peer, lock).await;
 			}
 			Ok(Reading::Message(Message::TailscaleAct { .. })) => {
 				// An act on a stream that opened no Tailscale stream. Nothing to act on, which MSG
@@ -368,7 +383,7 @@ where
 				tracing::debug!("a Tailscale act outside a Tailscale stream; nothing to do");
 			}
 			Ok(Reading::Message(Message::Tamanu)) => {
-				return tamanu::serve(stream, tamanu, peer).await;
+				return tamanu::serve(stream, tamanu, peer, lock).await;
 			}
 			Ok(Reading::Message(Message::TamanuAct { .. })) => {
 				// An act on a stream that opened no Tamanu stream. Nothing to act on, which MSG makes a
@@ -383,7 +398,10 @@ where
 				);
 			}
 			Ok(Reading::Message(Message::Curve)) => {
-				return battery::serve_stream(stream, supply, peer).await;
+				return battery::serve_stream(stream, supply, peer, lock).await;
+			}
+			Ok(Reading::Message(Message::Unlock { password })) => {
+				return password::serve(stream, lock, peer, password).await;
 			}
 			Ok(Reading::Message(Message::Load { .. } | Message::Reset)) => {
 				// A curve change on a stream that opened no curve stream. Nothing to act on, which MSG
@@ -416,7 +434,9 @@ where
 				| Message::TamanuAccepted
 				| Message::TamanuFailed { .. }
 				| Message::ProvisionState { .. }
-				| Message::ProvisionAccepted,
+				| Message::ProvisionAccepted
+				| Message::Unlocked
+				| Message::Locked,
 			)) => {
 				// Answers only a device sends. A client sending one has nothing for this device to do
 				// about it, a no-op rather than a fault (MSG).
@@ -453,6 +473,7 @@ async fn serve_default<S>(
 	tamanu: &Tamanu,
 	supply: &Supply,
 	case: &Case,
+	gate: &Gate,
 ) -> Result<(), SessionError>
 where
 	S: AsyncRead + AsyncWrite + Unpin,
@@ -467,7 +488,7 @@ where
 	// The facts first, so the header and the shapes a reading is drawn against are present, then the
 	// current readings, so every tile fills at once rather than over the next few seconds. Together
 	// they are the first batch: everything the device holds (NFO).
-	let mut last_facts = facts_now(tailscale, tamanu, supply, case);
+	let mut last_facts = facts_now(tailscale, tamanu, supply, case, gate);
 	let (sampled_facts, readings): (Vec<Message>, Vec<Message>) = sampler
 		.current()
 		.into_iter()
@@ -535,7 +556,7 @@ where
 			},
 
 			() = facts_due(&mut facts_poll, &mut case_changes) => {
-				let current = facts_now(tailscale, tamanu, supply, case);
+				let current = facts_now(tailscale, tamanu, supply, case, gate);
 				if !same_facts(&current, &last_facts) {
 					tracing::info!("what the device reports about itself changed");
 					let batch = changed_facts(&last_facts, &current, now());
@@ -596,7 +617,13 @@ async fn write_batch<W: AsyncWrite + Unpin>(
 }
 
 /// The facts the device reports now: what it reads off the system (NFO).
-fn facts_now(tailscale: &Tailscale, tamanu: &Tamanu, supply: &Supply, case: &Case) -> Vec<Entry> {
+fn facts_now(
+	tailscale: &Tailscale,
+	tamanu: &Tamanu,
+	supply: &Supply,
+	case: &Case,
+	gate: &Gate,
+) -> Vec<Entry> {
 	let at = now();
 	let mut facts = facts::facts(at, supply);
 	facts.extend(case.entries(at));
@@ -612,6 +639,7 @@ fn facts_now(tailscale: &Tailscale, tamanu: &Tamanu, supply: &Supply, case: &Cas
 		"clients",
 		f64::from(bliti_core::slot::COUNT),
 	));
+	facts.push(gate.fact(at));
 	facts
 }
 

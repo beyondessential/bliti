@@ -13,6 +13,11 @@ use serde_json::{Map, Value as Json, json};
 use tokio::{io::DuplexStream, task::JoinHandle};
 use tokio_util::compat::{Compat, TokioAsyncReadCompatExt};
 
+use crate::{
+	password::{Gate, Lock},
+	session::Peer,
+};
+
 use self::fake::{Applying, Call, Log, capabilities, fake, fake_observing};
 use super::{
 	Configurator, Store, serve,
@@ -26,6 +31,7 @@ use crate::network::select::Stage;
 mod capabilities;
 mod fake;
 mod holding;
+mod locked;
 mod start;
 mod state;
 
@@ -249,6 +255,11 @@ impl Device {
 /// Open a session as a client would: a stream whose first message is `configure`, served the way
 /// the dispatcher serves it once it has read that message.
 async fn open(configurator: Configurator) -> (Client, JoinHandle<()>) {
+	open_on(configurator, Gate::open().lock()).await
+}
+
+/// Open a session on a channel whose lock is `lock` (CPW).
+async fn open_on(configurator: Configurator, lock: Lock) -> (Client, JoinHandle<()>) {
 	let (client, device) = tokio::io::duplex(1 << 16);
 	let mut client = client.compat();
 	let mut device = device.compat();
@@ -261,7 +272,7 @@ async fn open(configurator: Configurator) -> (Client, JoinHandle<()>) {
 			read::<Message>(&first).unwrap(),
 			Reading::Message(Message::Configure)
 		);
-		let _ = serve(&mut device, &configurator).await;
+		let _ = serve(&mut device, &configurator, &lock, &Peer::default()).await;
 	});
 	(client, task)
 }

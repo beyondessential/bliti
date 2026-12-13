@@ -17,7 +17,7 @@ use bliti_core::{
 	advertisement::{Advertised, Heard},
 	channel::{
 		envelope::{Reading, read},
-		messages::Message,
+		messages::{Message, Secret},
 		readings::Entry,
 		stream::{Mode, Streams, connect_initiator, multiplex, read_message, write_message},
 	},
@@ -433,6 +433,12 @@ pub async fn connect(
 					)) => {
 						println!("provision: a provisioning-stream message");
 					}
+					// The unlock stream of CPW. This diagnostic client opens none here.
+					Ok(Reading::Message(
+						Message::Unlock { .. } | Message::Unlocked | Message::Locked,
+					)) => {
+						println!("unlock:   an unlock-stream message");
+					}
 					// A device newer than this build: passed over, or not acted on, but never fatal.
 					Ok(Reading::Skipped(skip)) => println!("skipped:  {skip}"),
 					Ok(Reading::Refused(refusal)) => println!("refused:  {refusal}"),
@@ -456,16 +462,24 @@ pub async fn connect(
 /// message the device sends there is printed as it arrived, one per line. The session ends when
 /// standard input does, which changes nothing the device holds (CFG).
 /// Everything the device pushes on streams of its own is read and dropped.
+///
+/// With `unlock`, the device password is asked for at the terminal and the channel unlocked before
+/// the session opens (CPW), asking again after each refusal.
 pub async fn configure(
 	address: Option<bluer::Address>,
 	code: &QrPayload,
 	adapter_name: Option<&str>,
+	unlock: bool,
 ) -> Result<()> {
 	let Channel {
 		_session,
 		device,
 		mut streams,
 	} = open(address, code, adapter_name).await?;
+
+	if unlock {
+		unlock_channel(&mut streams).await?;
+	}
 
 	let (mut from_device, mut to_device) = AsyncReadExt::split(streams.open().await?);
 	write_message(&mut to_device, &Message::Configure.to_json()).await?;
@@ -500,6 +514,37 @@ pub async fn configure(
 	to_device.close().await?;
 	printer.abort();
 	let _ = device.disconnect().await;
+	Ok(())
+}
+
+/// Unlock the channel on a stream of its own, asking for the password until the device accepts one
+/// (CPW). The password is not kept past the answer.
+async fn unlock_channel(streams: &mut Streams) -> Result<()> {
+	let mut stream = streams.open().await?;
+	loop {
+		let password =
+			tokio::task::spawn_blocking(|| rpassword::prompt_password("Device password: "))
+				.await?
+				.context("reading the device password")?;
+		let message = Message::Unlock {
+			password: Secret::new(password),
+		};
+		write_message(&mut stream, &message.to_json()).await?;
+		let raw = read_message(&mut stream)
+			.await?
+			.ok_or_else(|| anyhow!("the device closed the unlock stream"))?;
+		match read::<Message>(&raw) {
+			Ok(Reading::Message(Message::Unlocked)) => {
+				eprintln!("unlocked");
+				break;
+			}
+			Ok(Reading::Message(Message::CannotAct { reason, .. })) => {
+				eprintln!("refused: {reason}");
+			}
+			other => return Err(anyhow!("unexpected answer to unlock: {other:?}")),
+		}
+	}
+	let _ = stream.close().await;
 	Ok(())
 }
 

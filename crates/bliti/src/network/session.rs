@@ -13,7 +13,10 @@ use bliti_core::channel::config::Outcome;
 use serde_json::{Map, Value as Json};
 use tokio::sync::{mpsc, watch};
 
-use crate::session::SessionError;
+use crate::{
+	password::Lock,
+	session::{Peer, SessionError},
+};
 
 pub use self::{
 	backend::{Backend, Inert, entry},
@@ -75,7 +78,14 @@ impl Configurator {
 /// Serve a configuration session on a stream whose `configure` has just been read, until it ends.
 ///
 /// The session opens behind every one already open, which hold the configuration ahead of it (CFG).
-pub async fn serve<S>(stream: &mut S, configurator: &Configurator) -> Result<(), SessionError>
+/// The channel's `lock` decides whether it sends the configuration's secrets and takes proposals
+/// (NET, CPW).
+pub async fn serve<S>(
+	stream: &mut S,
+	configurator: &Configurator,
+	lock: &Lock,
+	peer: &Peer,
+) -> Result<(), SessionError>
 where
 	S: futures::AsyncRead + futures::AsyncWrite + Unpin,
 {
@@ -84,6 +94,8 @@ where
 		configurator.commands.clone(),
 		configurator.snapshot.clone(),
 		configurator.holders.register(),
+		lock.clone(),
+		peer.clone(),
 	)
 	.await
 }

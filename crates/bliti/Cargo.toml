@@ -21,8 +21,12 @@ workspace = true
 # board that has a TPM. Where the C library it carries is not available — cross-compiling to a board
 # with no TPM, say — the daemon refuses to derive on any board whose TPM it can see, rather than
 # quietly deriving the wrong secret.
-default = ["tpm"]
+default = ["tpm", "pam"]
 tpm = ["bliti-core/tpm"]
+# On by default, and left on for every device: without it the daemon cannot check the control
+# password, so control fails closed wherever the control account has one. Needs the PAM development
+# files and libclang to build.
+pam = ["dep:pam-client"]
 # Build libdbus from source rather than linking the system one. Needed when cross-compiling to a
 # board, where the target's dbus development files are not to hand.
 vendored-dbus = ["dbus/vendored"]
@@ -70,8 +74,12 @@ bluer = { version = "0.17.4", features = ["bluetoothd"] }
 dbus = { version = "0.9.12", default-features = false, features = ["futures"] }
 # iwd over the system bus, on the tokio runtime: association, range, scanning and WPS.
 dbus-tokio = "0.7.6"
+# Checking the control password through the operating system's own authentication (CPW).
+pam-client = { version = "0.5.0", default-features = false, optional = true }
 # sockaddr_ll, for the ARP probe of a link's IPv4 gateway.
 libc = "0.2.189"
+# Asking for the device password at the terminal, without echoing it.
+rpassword = "7.5.5"
 # rtnetlink: carrier, addresses and default routes, as they change.
 netlink-packet-route = "0.33.0"
 rtnetlink = "0.23.0"

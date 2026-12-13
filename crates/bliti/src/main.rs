@@ -18,6 +18,7 @@ mod gatt;
 mod gpio;
 mod identity;
 mod network;
+mod password;
 mod power;
 mod provision;
 mod qr;
@@ -76,6 +77,11 @@ enum Command {
 		/// The machine a Tailscale ping tests where the client names none.
 		#[arg(long, default_value = tailscale::PING_DEFAULT)]
 		ping_default: String,
+
+		/// The account whose password unlocks control. Defaults to the regular account with the
+		/// lowest user ID.
+		#[arg(long)]
+		control_account: Option<String>,
 	},
 
 	/// Run provisioning mode: stay silent until the USER button is pressed, then advertise for five
@@ -193,6 +199,11 @@ enum Command {
 		/// Bluetooth adapter to use. Defaults to the system's first.
 		#[arg(long)]
 		adapter: Option<String>,
+
+		/// Ask for the device password and unlock the channel before the session opens, so its
+		/// secrets are sent and proposals are taken.
+		#[arg(long)]
+		unlock: bool,
 	},
 
 	/// Open a channel to a device and exchange the milestone's two messages.
@@ -307,6 +318,7 @@ async fn run(cli: Cli) -> Result<()> {
 			network_backend,
 			tailnet,
 			ping_default,
+			control_account,
 		} => {
 			let tailscale = tailscale::Options {
 				tailnet,
@@ -319,6 +331,7 @@ async fn run(cli: Cli) -> Result<()> {
 				network_backend,
 				adapter.as_deref(),
 				tailscale,
+				control_account,
 			)
 			.await
 		}
@@ -336,7 +349,8 @@ async fn run(cli: Cli) -> Result<()> {
 			code,
 			address,
 			adapter,
-		} => configure(&code, address.as_deref(), adapter.as_deref()).await,
+			unlock,
+		} => configure(&code, address.as_deref(), adapter.as_deref(), unlock).await,
 	}
 }
 
@@ -540,8 +554,9 @@ async fn daemon(
 	backend: NetworkBackend,
 	adapter: Option<&str>,
 	tailscale: tailscale::Options,
+	control_account: Option<String>,
 ) -> Result<()> {
-	device::run(cache, network, backend, adapter, tailscale).await
+	device::run(cache, network, backend, adapter, tailscale, control_account).await
 }
 
 /// The date an image was built on, which a client judges its age by: the UTC date its manifest's
@@ -610,17 +625,27 @@ async fn connect(code: &str, address: Option<&str>, adapter: Option<&str>) -> Re
 }
 
 #[cfg(target_os = "linux")]
-async fn configure(code: &str, address: Option<&str>, adapter: Option<&str>) -> Result<()> {
+async fn configure(
+	code: &str,
+	address: Option<&str>,
+	adapter: Option<&str>,
+	unlock: bool,
+) -> Result<()> {
 	let payload = read_qr(code)?;
 	let address = address
 		.map(str::parse::<bluer::Address>)
 		.transpose()
 		.context("reading the device address")?;
-	client::configure(address, &payload, adapter).await
+	client::configure(address, &payload, adapter, unlock).await
 }
 
 #[cfg(not(target_os = "linux"))]
-async fn configure(_code: &str, _address: Option<&str>, _adapter: Option<&str>) -> Result<()> {
+async fn configure(
+	_code: &str,
+	_address: Option<&str>,
+	_adapter: Option<&str>,
+	_unlock: bool,
+) -> Result<()> {
 	anyhow::bail!("configuring runs on Linux, against BlueZ")
 }
 
@@ -641,6 +666,7 @@ async fn daemon(
 	_backend: NetworkBackend,
 	_adapter: Option<&str>,
 	_tailscale: tailscale::Options,
+	_control_account: Option<String>,
 ) -> Result<()> {
 	anyhow::bail!("the bliti daemon runs on Linux, against BlueZ")
 }

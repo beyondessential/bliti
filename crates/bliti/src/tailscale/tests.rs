@@ -8,6 +8,7 @@ use futures::io::{AsyncReadExt, ReadHalf, WriteHalf};
 use tokio_util::compat::{Compat, TokioAsyncReadCompatExt};
 
 use super::*;
+use crate::password::Gate;
 use fake::{Fake, GOOD_KEY, JOINED};
 
 type End = Compat<tokio::io::DuplexStream>;
@@ -94,7 +95,13 @@ async fn open(tailscale: &Tailscale) -> (Client, Vec<String>) {
 	let tailscale = tailscale.clone();
 	let serving = tokio::spawn(async move {
 		let mut device = device.compat();
-		let _ = serve(&mut device, &tailscale, &Peer::default()).await;
+		let _ = serve(
+			&mut device,
+			&tailscale,
+			&Peer::default(),
+			&Gate::open().lock(),
+		)
+		.await;
 	});
 	let (reader, writer) = client.compat().split();
 	let mut client = Client {

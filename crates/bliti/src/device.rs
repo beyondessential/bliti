@@ -33,6 +33,7 @@ use crate::{
 		stack::{Chosen, Stack},
 		wired,
 	},
+	password::Gate,
 	power::{Controller, systemd::Systemd},
 	session::{self, AbortOnDrop},
 	tailscale::{self, Tailscale},
@@ -51,6 +52,7 @@ pub async fn run(
 	backend: NetworkBackend,
 	adapter_name: Option<&str>,
 	tailscale: tailscale::Options,
+	control_account: Option<String>,
 ) -> Result<()> {
 	// Establish identity before touching Bluetooth: a board whose QR code is dead, or that this build
 	// cannot derive for, must say so rather than advertise a handle nobody can match.
@@ -133,6 +135,8 @@ pub async fn run(
 	let sampler = crate::sampler::Sampler::start(wireless, supply.clone());
 	// Looked at while the device is being talked to, which the sampler knows.
 	let tamanu = Tamanu::connect(sampler.clone());
+	// Decided again each time it is asked, so a password set or changed takes effect at once (CPW).
+	let gate = Gate::system(control_account);
 	// The command line changes the curves of a running daemon through this, since the daemon holds
 	// them in memory and would otherwise overwrite what it wrote to the curve file (CRV).
 	let socket = Path::new(crate::battery::socket::PATH);
@@ -169,6 +173,7 @@ pub async fn run(
 				let tailscale = tailscale.clone();
 				let tamanu = tamanu.clone();
 				let case = case.clone();
+				let gate = gate.clone();
 				async move {
 					session::run(
 						transport,
@@ -180,6 +185,7 @@ pub async fn run(
 						tailscale,
 						tamanu,
 						case,
+						gate,
 					)
 					.await
 				}

@@ -24,7 +24,10 @@ use tokio::{
 	task::JoinSet,
 };
 
-use crate::session::{Peer, SessionError};
+use crate::{
+	password::{self, Lock},
+	session::{Peer, SessionError},
+};
 use acts::{Act, CannotAct, Request, Slot};
 use client::{LocalApi, Notify};
 use netcheck::Runner;
@@ -286,6 +289,7 @@ pub async fn serve<S>(
 	stream: &mut S,
 	tailscale: &Tailscale,
 	peer: &Peer,
+	lock: &Lock,
 ) -> Result<(), SessionError>
 where
 	S: futures::AsyncRead + AsyncWrite + Unpin,
@@ -334,6 +338,12 @@ where
 				};
 				let raw = message.map_err(|err| SessionError::Fault(err.to_string()))?;
 				match read::<Message>(&raw) {
+					// spec: CPW
+					Ok(Reading::Message(Message::TailscaleAct { act, .. }))
+						if Act::from_name(&act).is_some_and(Act::changes_the_device) && !lock.unlocked() =>
+					{
+						send(&mut writer, &password::locked("tailscale", &act, peer)).await?;
+					}
 					Ok(Reading::Message(Message::TailscaleAct { act, method, key, name, peer: machine })) => {
 						let params = Params { method, key, name, peer: machine };
 						match tailscale.ask(&act, params, peer) {

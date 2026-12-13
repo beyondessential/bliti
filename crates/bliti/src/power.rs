@@ -23,7 +23,10 @@ use futures::{AsyncRead, AsyncWrite, future::BoxFuture};
 use tokio::{runtime::Handle, sync::watch};
 use tracing::Instrument;
 
-use crate::session::{Peer, SessionError};
+use crate::{
+	password::{self, Lock},
+	session::{Peer, SessionError},
+};
 
 #[cfg(target_os = "linux")]
 pub mod systemd;
@@ -424,6 +427,7 @@ pub async fn serve<S>(
 	stream: &mut S,
 	controller: &Controller,
 	peer: &Peer,
+	lock: &Lock,
 ) -> Result<(), SessionError>
 where
 	S: AsyncRead + AsyncWrite + Unpin,
@@ -443,6 +447,10 @@ where
 			Err(err) => return Err(SessionError::Fault(err.to_string())),
 		};
 		match read::<Message>(&raw) {
+			// spec: CPW
+			Ok(Reading::Message(Message::Act { act })) if !lock.unlocked() => {
+				send(stream, &password::locked("power", &act, peer)).await?;
+			}
 			Ok(Reading::Message(Message::Act { act })) => match controller.ask(&act, peer) {
 				Ok(act) => {
 					send(stream, &Message::Accepted).await?;

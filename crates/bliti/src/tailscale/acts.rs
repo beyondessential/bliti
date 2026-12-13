@@ -56,6 +56,12 @@ impl Act {
 		Self::ALL.into_iter().find(|act| act.name() == name)
 	}
 
+	/// Whether the act changes the device, and so waits on an unlocked channel (CPW). The network
+	/// check and ping only test.
+	pub fn changes_the_device(self) -> bool {
+		!matches!(self, Self::Netcheck | Self::Ping)
+	}
+
 	fn doing(self) -> &'static str {
 		match self {
 			Self::SignIn => "signing in",
