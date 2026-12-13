@@ -29,6 +29,8 @@ Automated cases run in `packaging/deb/test.sh` (`just deb-test`, and CI's Debian
 - [x] Purging deletes `/var/lib/bliti` (verifies spec: PKG)
 - [ ] On the prototype, upgrading over a running daemon with a client connected restarts it, and the client reconnects (verifies spec: PKG)
 - [ ] Installing the package over a disk the interim `software` step provisioned takes its files over, with nothing left shadowing the package's unit (verifies spec: PDSK)
+- [x] A disk whose bliti package is wholly installed reads `software` as done whatever the package's binary and units hold, and running the step again leaves them as they are while still restoring `/etc/bliti/daemon.env` (verifies spec: PDSK)
+- [x] A disk whose bliti package is installed but whose record of its files is unreadable reads `software` as unknown, and the step fails without writing (verifies spec: PDSK)
 
 ## Cutting a version and the repository
 

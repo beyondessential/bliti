@@ -464,6 +464,118 @@ async fn a_system_already_holding_the_software_is_left_unwritten() {
 	assert_eq!(bench.calls(), []);
 }
 
+/// Record the bliti package in the bench's root filesystem with `status`, as having installed the
+/// binary and the service, and put a newer binary in place, as an upgrade from the apt repository
+/// leaves it.
+fn upgraded(bench: &Disk, status: &str) {
+	set_status(&bench.root, PACKAGE, status);
+	let list = bench.root.join(PACKAGE_FILES);
+	fs::create_dir_all(list.parent().unwrap()).unwrap();
+	fs::write(
+		list,
+		format!("/.\n/usr\n/usr/bin\n/usr/bin/bliti\n/{SERVICE}\n"),
+	)
+	.unwrap();
+	write(&bench.root.join("usr/bin/bliti"), b"a newer daemon", 0o755);
+}
+
+// spec: PDSK#installing-the-itis-software
+#[tokio::test]
+async fn files_the_installed_package_owns_are_done_and_left_unwritten() {
+	let bench = system();
+	installed(&bench);
+	upgraded(&bench, INSTALLED);
+	let binary = bench.root.join("usr/bin/bliti");
+	fs::set_permissions(&binary, Permissions::from_mode(0o750)).unwrap();
+	assert_eq!(step(&bench).done().await.state, DoneState::Done);
+
+	fs::write(bench.root.join("etc/bliti/daemon.env"), b"other options").unwrap();
+	let report = ran(&bench).await;
+	assert_eq!(report.state, StepState::Passed, "{:?}", report.reason);
+	assert_eq!(fs::read(&binary).unwrap(), b"a newer daemon");
+	assert_eq!(mode(&binary), 0o750);
+	assert_eq!(
+		fs::read(bench.root.join("etc/bliti/daemon.env")).unwrap(),
+		b"BLITI_DAEMON_ARGS=\n"
+	);
+}
+
+// spec: PDSK#installing-the-itis-software
+#[tokio::test]
+async fn a_file_not_among_the_installed_package_s_is_still_the_medium_s() {
+	let bench = system();
+	installed(&bench);
+	upgraded(&bench, INSTALLED);
+	fs::write(bench.root.join("etc/bliti/daemon.env"), b"other options").unwrap();
+	let done = step(&bench).done().await;
+	assert_eq!(done.state, DoneState::NotDone);
+	assert_eq!(done.why.unwrap(), "/etc/bliti/daemon.env differs");
+}
+
+// spec: PDSK#installing-the-itis-software
+#[tokio::test]
+async fn a_file_missing_from_the_installed_package_is_not_done_and_is_installed() {
+	let bench = system();
+	installed(&bench);
+	upgraded(&bench, INSTALLED);
+	fs::remove_file(bench.root.join(SERVICE)).unwrap();
+	let done = step(&bench).done().await;
+	assert_eq!(done.state, DoneState::NotDone);
+	assert!(done.why.unwrap().contains("bliti.service is missing"));
+
+	let report = ran(&bench).await;
+	assert_eq!(report.state, StepState::Passed, "{:?}", report.reason);
+	assert_eq!(fs::read(bench.root.join(SERVICE)).unwrap(), b"[Unit]\n");
+	assert_eq!(
+		fs::read(bench.root.join("usr/bin/bliti")).unwrap(),
+		b"a newer daemon"
+	);
+}
+
+// spec: PDSK#installing-the-itis-software
+#[tokio::test]
+async fn a_package_not_wholly_installed_leaves_its_files_to_the_medium() {
+	let bench = system();
+	installed(&bench);
+	upgraded(&bench, "install ok unpacked");
+	let done = step(&bench).done().await;
+	assert_eq!(done.state, DoneState::NotDone);
+	assert_eq!(done.why.unwrap(), "/usr/bin/bliti differs");
+
+	let report = ran(&bench).await;
+	assert_eq!(report.state, StepState::Passed, "{:?}", report.reason);
+	assert_installed(&bench);
+}
+
+// spec: PDSK#installing-the-itis-software
+#[tokio::test]
+async fn an_installed_package_whose_files_cannot_be_read_is_unknown_and_fails_the_step() {
+	let bench = system();
+	installed(&bench);
+	upgraded(&bench, INSTALLED);
+	fs::remove_file(bench.root.join(PACKAGE_FILES)).unwrap();
+	let done = step(&bench).done().await;
+	assert_eq!(done.state, DoneState::Unknown);
+	assert!(
+		done.why
+			.unwrap()
+			.contains("files the bliti package installed")
+	);
+
+	let report = ran(&bench).await;
+	assert_eq!(report.state, StepState::Failed);
+	assert!(
+		report
+			.reason
+			.unwrap()
+			.contains("files the bliti package installed")
+	);
+	assert_eq!(
+		fs::read(bench.root.join("usr/bin/bliti")).unwrap(),
+		b"a newer daemon"
+	);
+}
+
 // spec: PDSK#installing-the-itis-software
 #[tokio::test]
 async fn a_disk_with_no_root_filesystem_fails_the_step() {

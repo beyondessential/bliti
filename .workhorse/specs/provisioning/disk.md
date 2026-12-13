@@ -142,7 +142,7 @@ The step MUST report:
 | --- | --- |
 | `done` | each file of the Iti's software is installed as [Installing the Iti's software](#installing-the-itis-software) has it, bliti's service is enabled, the network packages are wholly installed, and each service of [The network's services](#the-networks-services) is in its state |
 | `not-done` | the disk holds a system, and a file of the Iti's software is missing or differs, bliti's service is not enabled, a network package is not wholly installed, or a service of [The network's services](#the-networks-services) is in another state |
-| `unknown` | the disk cannot be found or read, it holds no system to install into, its root volume cannot be opened, or the medium carries no software to install |
+| `unknown` | the disk cannot be found or read, it holds no system to install into, its root volume cannot be opened, the medium carries no software to install, or the bliti package is wholly installed and its record of its installed files cannot be read |
 
 The step MUST NOT need the carried packages to determine its done-state.
 
@@ -156,6 +156,13 @@ The Iti's software MUST hold each file the [bliti package](../package.md#what-it
 
 > [!NOTE]
 > Installing the package later takes these files over where they lie, so nothing the step installed is left shadowing the package's own.
+
+Where the disk's system holds the bliti package wholly installed, a file of the Iti's software at a path among those the package's installed files are recorded at is the package's: it is installed where a file is at that path, whatever it holds and whatever its permission bits, and the step MUST NOT write over it.
+
+The step MUST fail, saying so, where the disk's system holds the bliti package wholly installed and its record of the package's installed files cannot be read.
+
+> [!NOTE]
+> An Iti updated from the apt repository holds a newer bliti than the medium carries. Writing the medium's over it would leave the package manager recording a version the Iti does not run, with nothing to upgrade.
 
 The step MUST enable bliti's service, `bliti.service`, with a symbolic link at `/etc/systemd/system/multi-user.target.wants/bliti.service` to `/usr/lib/systemd/system/bliti.service`, in place of whatever is at that path.
 
