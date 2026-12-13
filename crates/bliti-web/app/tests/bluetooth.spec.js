@@ -18,6 +18,7 @@ import {
 	openReadings,
 	powerSent,
 	sayOnBluetooth,
+	standingActs,
 } from './fake-client.js'
 
 const bluetooth = (value, at = 1) =>
@@ -47,11 +48,13 @@ const actsSent = async (page) => (await bluetoothSent(page)).filter((each) => ea
 const section = (page) => page.locator('section').filter({ has: page.getByRole('heading', { name: 'Bluetooth' }) })
 const notice = (page) => page.locator('section.bluetooth-off')
 
-/// Open the Power and battery screen of a device whose Bluetooth stream lists `acts`.
+/// Open the Power and battery screen of a device whose Bluetooth streams list `acts`. Every stream is
+/// answered alike, since the Status screen's notice opens one of its own while Bluetooth is off, at a
+/// moment of its own.
 async function openBluetooth(page, acts, ...facts) {
 	await openChannel(page, ...facts)
 	await answer(page, 'power', message({ type: 'acts', acts: ['reboot'] }))
-	await answer(page, 'bluetooth', message({ type: 'bluetooth-acts', acts }))
+	await standingActs(page, { bluetooth: acts })
 	await openPower(page)
 }
 
