@@ -102,6 +102,9 @@ jobs:
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          # The build mounts the checkout into its container.
+          persist-credentials: false
       # The same action release.yml builds with, and the cache this writes from main is the one a
       # tag's build reads.
       - uses: ./.github/actions/build-deb

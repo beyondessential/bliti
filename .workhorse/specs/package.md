@@ -108,10 +108,12 @@ A version MUST be published only from a tag `v<version>` on `beyondessential/bli
 
 A tag whose version is not the daemon's MUST publish nothing, saying so.
 
-A tag naming a commit that is not on the default branch MUST publish nothing, saying so, and MUST NOT run anything that commit carries.
+A tag naming a commit that is not on the default branch MUST publish nothing, saying so.
+
+Only release-plz and the repository's administrators MUST be able to create a tag `v<version>`, and BES Tools' upload role MUST trust only a release run from such a tag.
 
 > [!NOTE]
-> A tag is only a name, and anyone who can push one can point it at any commit. Without this, a tag off a branch of someone's own hands a root-installed package to every Iti, and runs that commit's build scripts on the way.
+> A tag is only a name, and the workflow a tag runs is the tagged commit's own, so a check inside it holds back only a tag pushed at the wrong commit by mistake. Who may create a tag, and the role trusting only what such a tag runs, are what keep a tag off a branch of someone's own from handing a root-installed package to every Iti.
 
 A version once handed to BES Tools MUST NOT be replaced: handing over a version already handed over MUST fail, and leave the package already there as it was.
 

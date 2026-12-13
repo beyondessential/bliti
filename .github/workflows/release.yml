@@ -37,18 +37,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          # Main's history, which the ancestry test below cannot answer from a shallow checkout of
-          # the tag alone.
+          # Every branch's history, main's among them, which the ancestry test below cannot answer
+          # from a shallow checkout of the tag alone.
           fetch-depth: 0
+          # The build mounts the checkout into its container, where every dependency's build script
+          # could read a token left in .git/config.
+          persist-credentials: false
       # spec: PKG#cutting-a-version
       #
-      # A tag is only a name, and anyone who can push one can point it at any commit. Without this,
-      # a tag off a branch of their own publishes a root-installed package to every Iti, and runs
-      # that commit's Containerfile and build scripts on this runner on the way.
+      # A backstop for a tag pushed at the wrong commit by mistake. This file is the tagged commit's
+      # own, so a tag pushed to publish a commit of someone's own brings a copy without this check:
+      # what stops that is who may create a v* tag, and the release environment the upload role
+      # trusts, both set in the repository's settings.
       - name: Check the tag is on main
         run: |
           set -euo pipefail
-          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
             echo "::error::$GITHUB_REF_NAME names $GITHUB_SHA, which is not on origin/main; publishing nothing"
             exit 1
@@ -111,6 +114,9 @@ jobs:
     name: Hand over to BES Tools
     needs: [build, attest]
     runs-on: ubuntu-24.04
+    # As production in cd.yml: the role trusts this environment's subject, and the environment allows
+    # deployments from v* tags only, which only release-plz and administrators may create.
+    environment: release
     permissions:
       contents: read
       id-token: write
