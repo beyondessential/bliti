@@ -813,3 +813,88 @@ async fn a_window_ends_even_where_the_going_away_slot_is_held() {
 	assert_eq!(bluetooth.state(), off(None), "the window ended");
 	assert_eq!(rig.window.opened().unwrap(), None, "and is not kept");
 }
+
+/// A turn-off whose window cannot be let go is refused rather than half kept, so a restart cannot
+/// find the setting off and the window still open and put the device back on the air with no press
+/// (BTC, "The exchange", "Turning off").
+#[tokio::test]
+async fn a_turn_off_whose_window_cannot_be_let_go_is_refused() {
+	let directory = tempfile::tempdir().unwrap();
+	let setting = Setting::new(directory.path().join("lib/bluetooth.json"));
+	let window = Window::new(directory.path().join("run/window.json"));
+	setting.set_on(false).unwrap();
+	let (clock, now) = clock(1_000_000);
+	let controller = controller();
+	let bluetooth = Bluetooth::load(setting.clone(), window.clone(), controller.clone(), clock);
+	bluetooth.press();
+	let opened = bluetooth.state().window.expect("a window is open");
+	assert_eq!(opened, now.load(Ordering::SeqCst));
+
+	// The window's file cannot be removed while it is a directory with something in it.
+	std::fs::remove_file(directory.path().join("run/window.json")).unwrap();
+	std::fs::create_dir(directory.path().join("run/window.json")).unwrap();
+	std::fs::write(directory.path().join("run/window.json/held"), b"").unwrap();
+
+	let refused = bluetooth.ask("turn-off", &Peer::default()).unwrap_err();
+	assert_eq!(refused.at, "$");
+	assert_eq!(refused.reason, "the device could not keep the change");
+	assert!(
+		!setting.on().unwrap(),
+		"the setting was already off and is not what the refusal half-kept"
+	);
+	assert_eq!(controller.busy(), None, "the going-away slot is let go");
+	assert_eq!(
+		bluetooth.state().window,
+		Some(opened),
+		"the window the act could not end is still the one open"
+	);
+}
+
+/// A kept window stamped ahead of the device's uptime is discarded rather than extending the ten
+/// minutes without bound, whatever happened to `/run` (BTC, "The window").
+#[tokio::test]
+async fn a_window_stamped_ahead_of_the_uptime_is_discarded() {
+	let rig = Rig::new();
+	rig.setting.set_on(false).unwrap();
+	let now = rig.now.load(Ordering::SeqCst);
+	// A stamp from a longer previous boot, left behind by a /run that was not cleared.
+	rig.window.set(Some(now + 60 * 60 * 1000)).unwrap();
+
+	let bluetooth = rig.load();
+	assert_eq!(bluetooth.state(), off(None), "no window is held open");
+	assert!(!bluetooth.state().on_air());
+	assert_eq!(rig.window.opened().unwrap(), None, "and it is let go");
+}
+
+/// The time a window has left is never more than the window's length.
+#[tokio::test(start_paused = true)]
+async fn a_window_never_has_longer_left_than_the_window() {
+	let rig = Rig::new();
+	rig.setting.set_on(false).unwrap();
+	let start = tokio::time::Instant::now();
+	let clock: Clock = Arc::new(move || Some(start.elapsed().as_millis() as u64));
+	let bluetooth = Bluetooth::load(
+		rig.setting.clone(),
+		rig.window.clone(),
+		rig.controller.clone(),
+		clock,
+	);
+	bluetooth.press();
+	// A stamp an hour ahead, as a window kept across a restart could carry.
+	let ahead = tokio::time::Instant::now()
+		.duration_since(start)
+		.as_millis() as u64
+		+ 60 * 60 * 1000;
+	bluetooth.inner.state.send_replace(State {
+		on: false,
+		window: Some(ahead),
+	});
+	tokio::spawn(bluetooth.clone().keep_window());
+
+	tokio::time::sleep(WINDOW + Duration::from_secs(1)).await;
+	assert_eq!(
+		bluetooth.state(),
+		off(None),
+		"the window ended within its own length"
+	);
+}

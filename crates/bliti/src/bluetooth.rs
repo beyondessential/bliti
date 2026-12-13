@@ -152,7 +152,10 @@ impl Bluetooth {
 				"cannot tell how long the device has been running; holding no window open"
 			);
 		}
-		let open = now.and_then(|now| kept.filter(|&opened| !on && now < deadline(opened)));
+		// A stamp greater than the uptime is from a boot whose /run was not cleared, and judging it
+		// against this boot's clock would hold the window open far past its ten minutes.
+		let open = now
+			.and_then(|now| kept.filter(|&opened| !on && opened <= now && now < deadline(opened)));
 		if now.is_some()
 			&& open != kept
 			&& let Err(err) = window.set(None)
@@ -275,8 +278,12 @@ impl Bluetooth {
 				continue;
 			};
 			// A clock that cannot be read ends the window at once rather than holding it open.
+			// Never longer than a window, so the ten minutes hold whatever the stamp says, rather
+			// than resting on the unit file clearing /run.
 			let left = match (self.inner.clock)() {
-				Some(now) => deadline(opened).saturating_sub(now),
+				Some(now) => deadline(opened)
+					.saturating_sub(now)
+					.min(WINDOW.as_millis() as u64),
 				None => 0,
 			};
 			tokio::select! {
@@ -359,26 +366,25 @@ impl Bluetooth {
 				reason: "the device could not keep the change".to_owned(),
 			}
 		};
-		let setting = &self.inner.setting;
-		// The slot is let go again where the change cannot be kept, since it is dropped unanswered.
 		let slot = match act {
-			Act::TurnOff => {
-				let slot = controller.hold(TURNED_OFF).map_err(already)?;
-				// spec: BTC the change is kept before it is accepted, and refused where it cannot be
-				setting.set_on(false).map_err(unkept)?;
-				Some(slot)
-			}
+			Act::TurnOff => Some(controller.hold(TURNED_OFF).map_err(already)?),
 			Act::TurnOn => {
 				if let Some(going) = controller.busy() {
 					return Err(already(going));
 				}
-				setting.set_on(true).map_err(unkept)?;
 				None
 			}
 		};
-		if let Err(err) = self.inner.window.set(None) {
-			tracing::warn!(%err, "cannot let go of the window the act ended");
-		}
+		// spec: BTC the change is kept before it is accepted, and refused where it cannot be
+		//
+		// The window goes first: the setting landing first would leave a crash between the two with
+		// Bluetooth off and the window still kept, which a restart would read as a window to serve
+		// and put the device back on the air with no press.
+		self.inner.window.set(None).map_err(unkept)?;
+		self.inner
+			.setting
+			.set_on(act == Act::TurnOn)
+			.map_err(unkept)?;
 		self.inner.state.send_replace(State {
 			on: act == Act::TurnOn,
 			window: None,
