@@ -41,6 +41,8 @@ A press of the USER button during a window MUST restart the window, from the pre
 
 A device MUST ignore a press of the USER button while its Bluetooth is on.
 
+A device MUST ignore a press of the USER button while it is going away, as [CTL](power.md) has it, since a window would put it back on the air while it is ending every connection.
+
 When a window ends, a device MUST stop advertising, and MUST end every connection as [Ending every connection](#ending-every-connection) has it, with `cause` `window-ended`.
 
 A window ends ten minutes after the press that opened or last restarted it, whether or not a client is connected, and on a reboot or a loss of power.
