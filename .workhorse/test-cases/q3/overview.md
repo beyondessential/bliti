@@ -26,7 +26,8 @@ The unticked ones are manual-only, each with why beneath it.
 - [ ] On an Iti whose Bluetooth is off, pressing the USER button puts it on the air for ten minutes, and it can be connected to as usual (verifies spec: BTC)
   - Manual: it rests on the board's GPIO line and a real connection. A press opening the window, and the button being read, are covered above.
 - [ ] On an Iti whose Bluetooth is off, a reboot or a power cut leaves it off the air, and a restart of bliti during a window keeps it on the air (verifies spec: BTC)
-  - Manual: a reboot ending the window rests on the system clearing `/run` at boot, and a power cut on the setting surviving on disk. Both kept across a restart are covered above.
+  - Manual: a restart rests on systemd leaving `/var/lib/bliti` alone, a reboot on the kernel naming a new boot, and a power cut on the setting surviving on disk. Each is covered above against files in a temporary directory.
+- [x] A window kept in an earlier boot is not held open, and a device that cannot tell which boot it is in keeps no window (verifies spec: BTC)
 - [ ] On an Iti whose Bluetooth is off, Tailscale and the network keep working (verifies spec: BTC)
   - Manual: it rests on the real services, which nothing in turning Bluetooth off touches.
 - [x] A reprovisioned Iti comes back with Bluetooth on, even where its disk already held the medium's system: the step `software` is not done while a Bluetooth setting is held, and clears it (verifies spec: BTC, PDSK)

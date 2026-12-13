@@ -7,6 +7,9 @@ use tokio_util::compat::TokioAsyncReadCompatExt;
 use super::*;
 use crate::power::{Act as PowerAct, System};
 
+/// The boot every test's window is kept in.
+const BOOT: &str = "this-boot";
+
 /// A clock that stands still until moved.
 fn clock(start: u64) -> (Clock, Arc<AtomicU64>) {
 	let (clock, now, _) = breakable(start);
@@ -54,7 +57,7 @@ impl Rig {
 	fn new() -> Self {
 		let directory = tempfile::tempdir().unwrap();
 		let setting = Setting::new(directory.path().join("lib/bluetooth.json"));
-		let window = Window::new(directory.path().join("run/window.json"));
+		let window = Window::new(directory.path().join("lib/window.json"), BOOT);
 		let (clock, now) = clock(1_000_000);
 		Self {
 			_directory: directory,
@@ -96,7 +99,7 @@ async fn a_setting_that_cannot_be_read_holds_bluetooth_off() {
 	let (clock, _) = clock(0);
 	let bluetooth = Bluetooth::load(
 		Setting::new(directory.path().join("bluetooth.json")),
-		Window::new(directory.path().join("window.json")),
+		Window::new(directory.path().join("window.json"), BOOT),
 		controller(),
 		clock.clone(),
 	);
@@ -108,7 +111,7 @@ async fn a_setting_that_cannot_be_read_holds_bluetooth_off() {
 	std::fs::write(directory.path().join("bluetooth.json"), b"{\"on\": tr").unwrap();
 	let bluetooth = Bluetooth::load(
 		Setting::new(directory.path().join("bluetooth.json")),
-		Window::new(directory.path().join("window.json")),
+		Window::new(directory.path().join("window.json"), BOOT),
 		controller(),
 		clock.clone(),
 	);
@@ -205,7 +208,7 @@ async fn a_press_opens_and_restarts_a_window_only_while_off() {
 async fn a_clock_that_cannot_be_read_holds_no_window_open() {
 	let directory = tempfile::tempdir().unwrap();
 	let setting = Setting::new(directory.path().join("lib/bluetooth.json"));
-	let kept = Window::new(directory.path().join("run/window.json"));
+	let kept = Window::new(directory.path().join("lib/window.json"), BOOT);
 	setting.set_on(false).unwrap();
 	let (clock, _now, broken) = breakable(1_000_000);
 	let load = || Bluetooth::load(setting.clone(), kept.clone(), controller(), clock.clone());
@@ -353,7 +356,7 @@ async fn a_change_that_cannot_be_kept_is_refused() {
 	let controller = controller();
 	let bluetooth = Bluetooth::load(
 		Setting::new(directory.path().join("bluetooth.json")),
-		Window::new(directory.path().join("window.json")),
+		Window::new(directory.path().join("window.json"), BOOT),
 		controller.clone(),
 		clock,
 	);
@@ -381,7 +384,7 @@ async fn only_the_daemon_can_read_what_is_kept() {
 	use std::os::unix::fs::PermissionsExt;
 	let directory = tempfile::tempdir().unwrap();
 	let setting = Setting::new(directory.path().join("lib/bluetooth.json"));
-	let window = Window::new(directory.path().join("run/window.json"));
+	let window = Window::new(directory.path().join("lib/window.json"), BOOT);
 	setting.set_on(false).unwrap();
 	window.set(Some(5)).unwrap();
 	let mode = |at: &str| {
@@ -391,9 +394,8 @@ async fn only_the_daemon_can_read_what_is_kept() {
 			.mode() & 0o777
 	};
 	assert_eq!(mode("lib/bluetooth.json"), 0o600);
-	assert_eq!(mode("run/window.json"), 0o600);
+	assert_eq!(mode("lib/window.json"), 0o600);
 	assert_eq!(mode("lib"), 0o700);
-	assert_eq!(mode("run"), 0o700);
 }
 
 /// The device reports whether Bluetooth is on, and the window's time left stamped with its press
@@ -865,7 +867,7 @@ async fn a_window_ends_even_where_the_going_away_slot_is_held() {
 async fn a_turn_off_whose_window_cannot_be_let_go_is_refused() {
 	let directory = tempfile::tempdir().unwrap();
 	let setting = Setting::new(directory.path().join("lib/bluetooth.json"));
-	let window = Window::new(directory.path().join("run/window.json"));
+	let window = Window::new(directory.path().join("lib/window.json"), BOOT);
 	setting.set_on(false).unwrap();
 	let (clock, now) = clock(1_000_000);
 	let controller = controller();
@@ -875,9 +877,9 @@ async fn a_turn_off_whose_window_cannot_be_let_go_is_refused() {
 	assert_eq!(opened, now.load(Ordering::SeqCst));
 
 	// The window's file cannot be removed while it is a directory with something in it.
-	std::fs::remove_file(directory.path().join("run/window.json")).unwrap();
-	std::fs::create_dir(directory.path().join("run/window.json")).unwrap();
-	std::fs::write(directory.path().join("run/window.json/held"), b"").unwrap();
+	std::fs::remove_file(directory.path().join("lib/window.json")).unwrap();
+	std::fs::create_dir(directory.path().join("lib/window.json")).unwrap();
+	std::fs::write(directory.path().join("lib/window.json/held"), b"").unwrap();
 
 	let refused = bluetooth.ask("turn-off", &Peer::default()).unwrap_err();
 	assert_eq!(refused.at, "$");
@@ -895,19 +897,49 @@ async fn a_turn_off_whose_window_cannot_be_let_go_is_refused() {
 }
 
 /// A kept window stamped ahead of the device's uptime is discarded rather than extending the ten
-/// minutes without bound, whatever happened to `/run` (BTC, "The window").
+/// minutes without bound, whatever the file says (BTC, "The window").
 #[tokio::test]
 async fn a_window_stamped_ahead_of_the_uptime_is_discarded() {
 	let rig = Rig::new();
 	rig.setting.set_on(false).unwrap();
 	let now = rig.now.load(Ordering::SeqCst);
-	// A stamp from a longer previous boot, left behind by a /run that was not cleared.
+	// A stamp no uptime of this boot has reached yet.
 	rig.window.set(Some(now + 60 * 60 * 1000)).unwrap();
 
 	let bluetooth = rig.load();
 	assert_eq!(bluetooth.state(), off(None), "no window is held open");
 	assert!(!bluetooth.state().on_air());
 	assert_eq!(rig.window.opened().unwrap(), None, "and it is let go");
+}
+
+/// A window kept in an earlier boot has ended, however little of it had run, so a reboot ends a
+/// window as a restart of bliti does not (BTC, "The window").
+#[tokio::test]
+async fn a_window_kept_in_an_earlier_boot_is_not_held_open() {
+	let rig = Rig::new();
+	rig.setting.set_on(false).unwrap();
+	let now = rig.now.load(Ordering::SeqCst);
+	let path = rig._directory.path().join("lib/window.json");
+	Window::new(&path, "an-earlier-boot")
+		.set(Some(now))
+		.unwrap();
+
+	let bluetooth = rig.load();
+	assert_eq!(bluetooth.state(), off(None), "no window is held open");
+	assert!(!bluetooth.state().on_air());
+}
+
+/// A device that cannot tell which boot it is in keeps no window, since a window it kept could not be
+/// told from one of an earlier boot (BTC, "The window").
+#[test]
+fn a_window_cannot_be_kept_without_knowing_the_boot() {
+	let directory = tempfile::tempdir().unwrap();
+	let unknown = Window::of_an_unknown_boot(directory.path().join("window.json"));
+	assert!(unknown.set(Some(5)).is_err());
+	assert!(unknown.opened().is_err());
+	unknown
+		.set(None)
+		.expect("letting a window go needs no boot");
 }
 
 /// The time a window has left is never more than the window's length.

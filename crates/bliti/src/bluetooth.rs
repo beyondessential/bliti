@@ -152,8 +152,8 @@ impl Bluetooth {
 				"cannot tell how long the device has been running; holding no window open"
 			);
 		}
-		// A stamp greater than the uptime is from a boot whose /run was not cleared, and judging it
-		// against this boot's clock would hold the window open far past its ten minutes.
+		// A stamp greater than the uptime cannot be this boot's, and judging it against this boot's
+		// clock would hold the window open far past its ten minutes.
 		let open = now
 			.and_then(|now| kept.filter(|&opened| !on && opened <= now && now < deadline(opened)));
 		if now.is_some()
@@ -184,7 +184,7 @@ impl Bluetooth {
 		let directory = tempfile::tempdir().unwrap();
 		let mut bluetooth = Self::load(
 			Setting::new(directory.path().join("bluetooth.json")),
-			Window::new(directory.path().join("window.json")),
+			Window::new(directory.path().join("window.json"), "boot"),
 			controller,
 			Arc::new(crate::facts::Facts::since_boot_read),
 		);
@@ -278,8 +278,7 @@ impl Bluetooth {
 				continue;
 			};
 			// A clock that cannot be read ends the window at once rather than holding it open.
-			// Never longer than a window, so the ten minutes hold whatever the stamp says, rather
-			// than resting on the unit file clearing /run.
+			// Never longer than a window, so the ten minutes hold whatever the stamp says.
 			let left = match (self.inner.clock)() {
 				Some(now) => deadline(opened)
 					.saturating_sub(now)
