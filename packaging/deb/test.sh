@@ -44,18 +44,27 @@ quietly() {
 	fi
 }
 
-# The files the package installs: each path, its mode, and the file in services/ it is a copy of,
-# `-` for the daemon, which is built rather than copied. Written out here rather than read from
-# services/files, so a row swapped there fails this rather than passing through it.
+# The files the package installs: each path, its mode, the file in services/ it is a copy of, `-`
+# for the daemon, which is built rather than copied, and the service a change to it restarts, `-`
+# for none. Written out here rather than read from services/files, so a row swapped there fails
+# this rather than passing through it.
 files=(
-	"/usr/bin/bliti 755 -"
-	"/usr/lib/systemd/system/bliti.service 644 bliti.service"
-	"/usr/lib/systemd/system/bliti-hostapd@.service 644 bliti-hostapd@.service"
-	"/usr/share/bliti/bluetoothd.conf 644 bliti-bluetoothd.conf"
-	"/usr/lib/systemd/system/bluetooth.service.d/10-bliti.conf 644 bliti-bluetooth-dropin.conf"
-	"/usr/lib/systemd/system/iwd.service.d/10-bliti.conf 644 bliti-iwd-dropin.conf"
-	"/usr/lib/systemd/journald.conf.d/10-bliti.conf 644 bliti-journald.conf"
+	"/usr/bin/bliti 755 - -"
+	"/usr/lib/systemd/system/bliti.service 644 bliti.service -"
+	"/usr/lib/systemd/system/bliti-hostapd@.service 644 bliti-hostapd@.service -"
+	"/usr/share/bliti/bluetoothd.conf 644 bliti-bluetoothd.conf bluetooth.service"
+	"/usr/lib/systemd/system/bluetooth.service.d/10-bliti.conf 644 bliti-bluetooth-dropin.conf bluetooth.service"
+	"/usr/lib/systemd/system/iwd.service.d/10-bliti.conf 644 bliti-iwd-dropin.conf iwd.service"
+	"/usr/lib/systemd/journald.conf.d/10-bliti.conf 644 bliti-journald.conf systemd-journald.service"
 )
+watched=()
+units=()
+for entry in "${files[@]}"; do
+	read -r path _ _ unit <<<"$entry"
+	[[ $unit == - ]] && continue
+	watched+=("$path $unit")
+	[[ " ${units[*]} " == *" $unit "* ]] || units+=("$unit")
+done
 installed() {
 	local entry path mode
 	for entry in "${files[@]}"; do
@@ -66,7 +75,7 @@ installed() {
 copied() {
 	local entry path source
 	for entry in "${files[@]}"; do
-		read -r path _ source <<<"$entry"
+		read -r path _ source _ <<<"$entry"
 		[[ $source == - ]] || cmp -s "/tmp/services/$source" "$path" || return 1
 	done
 }
@@ -143,6 +152,27 @@ check "the daemon reports its version with no build tag" bash -c '[[ $1 != *+* ]
 check "the package's version is the daemon's" test "$(field Version)" = "$(VERSION=$version /tmp/version.sh)"
 check "the daemon is not enabled" test ! -e /etc/systemd/system/multi-user.target.wants/bliti.service
 
+# What the installed units and drop-ins run is there to run, read from the units themselves.
+programs=()
+for entry in "${files[@]}"; do
+	read -r path _ <<<"$entry"
+	[[ $path == *.service || $path == *.service.d/* ]] || continue
+	while read -r program; do
+		[[ " ${programs[*]} " == *" $program "* ]] || programs+=("$program")
+	done < <(sed -nE 's/^ExecStart=[-@:+!]*(\/[^ ]+).*/\1/p' "$path")
+done
+check "the installed units name the programs they run" test "${#programs[@]}" -gt 0
+for program in "${programs[@]}"; do
+	check "$program, which a unit runs, is installed" test -x "$program"
+done
+configfile=$(sed -nE 's/^ExecStart=.* --configfile=([^ ]+).*/\1/p' \
+	/usr/lib/systemd/system/bluetooth.service.d/10-bliti.conf)
+check "the configuration bluetoothd is pointed at is installed" test -f "$configfile"
+# Unbraced, so systemd splits the options on whitespace, as daemon.env's comment says.
+check "the daemon's unit passes it \$BLITI_DAEMON_ARGS" \
+	grep -qE '^ExecStart=/usr/bin/bliti daemon .*\$BLITI_DAEMON_ARGS( |$)' /usr/lib/systemd/system/bliti.service
+check "services/bliti-daemon.env sets BLITI_DAEMON_ARGS" grep -qE '^BLITI_DAEMON_ARGS=.' /tmp/services/bliti-daemon.env
+
 # A service manager that records what it is asked, in place of the one a running system has. Docker's
 # Ubuntu forbids starting services in policy-rc.d, which a running system would not.
 cat >/usr/local/sbin/systemctl <<'EOF'
@@ -163,9 +193,13 @@ calls() { cat /tmp/calls 2>/dev/null || true; }
 asked() { grep -qxF -- "$1" /tmp/calls 2>/dev/null; }
 reset() { rm -f /tmp/calls; }
 
+# Install, remove, install again, then upgrade over a changed file, which on a running system would
+# restart its service.
 reset
 dpkg -i /tmp/bliti.deb >/dev/null
 dpkg -r bliti >/dev/null
+dpkg -i /tmp/bliti.deb >/dev/null
+echo "# old drop-in" >>/usr/lib/systemd/system/bluetooth.service.d/10-bliti.conf
 dpkg -i /tmp/bliti.deb >/dev/null
 check "a system being built is asked to start, stop and restart nothing" test -z "$(calls)"
 
@@ -175,24 +209,36 @@ mkdir -p /run/systemd/system
 reset
 dpkg -i /tmp/bliti.deb >/dev/null
 check "an upgrade restarts the daemon where it runs" asked "try-restart bliti.service"
-unchanged() { ! grep -qE 'bluetooth|iwd|journald' /tmp/calls; }
-check "an upgrade changing no service's file restarts no other service" unchanged
-untouched() { ! grep -qE '^(enable|disable|mask|unmask|start|restart|reenable)\b' /tmp/calls; }
+# No call names any watched service other than those given.
+only() {
+	local unit
+	for unit in "${units[@]}"; do
+		[[ " $* " == *" $unit "* ]] && continue
+		! grep -qF -- "$unit" /tmp/calls 2>/dev/null || return 1
+	done
+}
+check "an upgrade changing no service's file restarts no other service" only
+# Each verb a whole argument wherever it falls, so `--now enable` counts and `try-restart` does not.
+untouched() {
+	! grep -qE '(^| )(enable|disable|mask|unmask|start|restart|reenable)( |$)' /tmp/calls 2>/dev/null
+}
 check "an upgrade enables, disables, masks and starts nothing" untouched
 
-echo "# old drop-in" >>/usr/lib/systemd/system/bluetooth.service.d/10-bliti.conf
-reset
-dpkg -i /tmp/bliti.deb >/dev/null
-check "an upgrade changing bluetoothd's file restarts bluetooth.service" asked "try-restart bluetooth.service"
-only_bluetooth() { ! grep -qE 'iwd|journald' /tmp/calls; }
-check "and no other service" only_bluetooth
+for entry in "${watched[@]}"; do
+	read -r path unit <<<"$entry"
+	echo "# old" >>"$path"
+	reset
+	dpkg -i /tmp/bliti.deb >/dev/null
+	check "an upgrade changing $path restarts $unit" asked "try-restart $unit"
+	check "and no other service" only "$unit"
+done
 
 mkdir -p /var/lib/bliti
 echo state >/var/lib/bliti/network.json
 reset
 dpkg -r bliti >/dev/null
 check "removing stops the daemon and its hotspot" asked "stop bliti.service bliti-hostapd@*.service"
-for unit in bluetooth.service iwd.service systemd-journald.service; do
+for unit in "${units[@]}"; do
 	check "removing restarts $unit, whose file went" asked "try-restart $unit"
 done
 check "removing enables, disables, masks and starts nothing" untouched
@@ -205,8 +251,13 @@ check "purging deletes /var/lib/bliti" test ! -e /var/lib/bliti
 
 reset
 dpkg -i /tmp/bliti.deb >/dev/null
-check "a fresh install restarts each service whose file it adds" \
-	bash -c 'for u in bluetooth.service iwd.service systemd-journald.service; do grep -qx "try-restart $u" /tmp/calls || exit 1; done'
+every_restarted() {
+	local unit
+	for unit in "${units[@]}"; do
+		asked "try-restart $unit" || return 1
+	done
+}
+check "a fresh install restarts each service whose file it adds" every_restarted
 check "a fresh install enables, disables, masks and starts nothing" untouched
 check "a fresh install leaves the daemon disabled" test ! -e /etc/systemd/system/multi-user.target.wants/bliti.service
 
