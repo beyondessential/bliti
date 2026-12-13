@@ -219,16 +219,28 @@ find "$debs" -name '*.deb' -exec chmod 644 {} +
 chroot "$root" apt-get clean
 rm -rf "$root/var/lib/apt/lists/"*
 
-install -D -m 755 "$bliti" "$root/usr/local/bin/bliti"
-if chroot "$root" ldd /usr/local/bin/bliti | grep 'not found'; then
+# The files of services/ at the paths the package installs them to (PKG), each as `file path mode`.
+mapfile -t layout < <(grep -v -e '^#' -e '^\s*$' "$repo/services/files")
+# Install bliti, and those of services/ named, under the root $1 as the package lays them out.
+install_layout() {
+	local under=$1 file path mode
+	shift
+	install -D -m 755 "$bliti" "$under/usr/bin/bliti"
+	for entry in "${layout[@]}"; do
+		read -r file path mode <<<"$entry"
+		if (($# == 0)) || [[ " $* " == *" $file "* ]]; then
+			install -D -m "$mode" "$repo/services/$file" "$under/$path"
+		fi
+	done
+}
+
+install_layout "$root" bliti-bluetoothd.conf bliti-bluetooth-dropin.conf
+if chroot "$root" ldd /usr/bin/bliti | grep 'not found'; then
 	echo "the root lacks libraries bliti links" >&2
 	exit 1
 fi
 
 install -D -m 644 "$repo/services/bliti-provision.service" "$root/etc/systemd/system/bliti-provision.service"
-install -D -m 644 "$repo/services/bliti-bluetoothd.conf" "$root/etc/bluetooth/bliti.conf"
-install -D -m 644 "$repo/services/bliti-bluetooth-dropin.conf" \
-	"$root/etc/systemd/system/bluetooth.service.d/10-bliti.conf"
 cp -r --preserve=mode "$repo/provision/root/." "$root/"
 install -d -m 755 "$root/etc/bliti"
 echo 'BLITI_PROVISION_ARGS=--medium /mnt/provision --board-id-source tpm-endorsement-key' \
@@ -236,18 +248,11 @@ echo 'BLITI_PROVISION_ARGS=--medium /mnt/provision --board-id-source tpm-endorse
 
 install -m 644 "$dir/pieeprom.bin" "$hat/tamanu-iti-v4.dtbo" "${eeproms[@]}" "$share/"
 install -m 644 "$manifest" "$share/manifest"
-# The Iti's software, at the paths the step `software` installs it to in the disk's system (PDSK).
+# The Iti's software, at the paths the step `software` installs it to in the disk's system: the
+# package's own, and the fleet's options (PDSK).
 software=$share/system
-install -D -m 755 "$bliti" "$software/usr/local/bin/bliti"
-install -D -m 644 "$repo/services/bliti.service" "$software/etc/systemd/system/bliti.service"
-install -D -m 644 "$repo/services/bliti-bluetoothd.conf" "$software/etc/bluetooth/bliti.conf"
-install -D -m 644 "$repo/services/bliti-bluetooth-dropin.conf" \
-	"$software/etc/systemd/system/bluetooth.service.d/10-bliti.conf"
-install -D -m 644 "$repo/services/bliti-journald.conf" "$software/etc/systemd/journald.conf.d/10-bliti.conf"
+install_layout "$software"
 install -D -m 644 "$repo/services/bliti-daemon.env" "$software/etc/bliti/daemon.env"
-install -D -m 644 "$repo/services/bliti-iwd-dropin.conf" \
-	"$software/etc/systemd/system/iwd.service.d/10-bliti.conf"
-install -D -m 644 "$repo/services/bliti-hostapd@.service" "$software/etc/systemd/system/bliti-hostapd@.service"
 
 systemctl --root="$root" enable bliti-provision-medium.service bliti-provision.service
 # The medium does not update its own software (PMED), and the bootloader is written by the step that

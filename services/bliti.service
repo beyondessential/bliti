@@ -7,20 +7,21 @@ Requires=bluetooth.service
 
 [Service]
 # bluetoothd must be configured peripheral-only for this to work at all, which
-# is BLI-CHN, "The device is a peripheral only". Ship the two files next to this
-# one: bliti-bluetoothd.conf and bliti-bluetooth-dropin.conf. The daemon cannot
-# set this itself and BlueZ has no drop-in config directory, so it belongs in
-# the device image alongside installing bluez.
+# is BLI-CHN, "The device is a peripheral only". The package installs the two
+# files next to this one that do it: bliti-bluetoothd.conf and
+# bliti-bluetooth-dropin.conf. The daemon cannot set this itself and BlueZ has
+# no drop-in config directory.
 #
 # The daemon derives this board's sticker secret on its first start after
 # imaging, and after a board change; every later start reads the cache. The
 # derivation is memory-hard by design and wants 2 GiB, and the kernel kills it
 # rather than failing it if that is not there, so deliberately no MemoryMax.
 # The options a deployment sets, such as --tailnet and --ping-default, come from the optional
-# environment file bliti-daemon.env beside this one, installed at /etc/bliti/daemon.env. A device with
-# none accepts any tailnet, since a device that accepts one refuses to start while signed in to another.
+# environment file bliti-daemon.env beside this one, which whoever installs the package installs at
+# /etc/bliti/daemon.env (PKG). A device with none accepts any tailnet, since a device that accepts one
+# refuses to start while signed in to another.
 EnvironmentFile=-/etc/bliti/daemon.env
-ExecStart=/usr/local/bin/bliti daemon $BLITI_DAEMON_ARGS
+ExecStart=/usr/bin/bliti daemon $BLITI_DAEMON_ARGS
 Restart=always
 RestartSec=10s
 

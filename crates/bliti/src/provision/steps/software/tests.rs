@@ -10,7 +10,7 @@ use crate::provision::{fake_system::Bench, steps::testing::Rig};
 
 /// The software the medium carries in the tests: a path under the tree, what it holds, its mode.
 const SOFTWARE: [(&str, &[u8], u32); 3] = [
-	("usr/local/bin/bliti", b"the daemon", 0o755),
+	("usr/bin/bliti", b"the daemon", 0o755),
 	(SERVICE, b"[Unit]\n", 0o644),
 	("etc/bliti/daemon.env", b"BLITI_DAEMON_ARGS=\n", 0o644),
 ];
@@ -255,7 +255,7 @@ fn assert_installed(bench: &Disk) {
 	}
 	assert_eq!(
 		fs::read_link(bench.root.join(ENABLED)).unwrap(),
-		Path::new("/etc/systemd/system/bliti.service")
+		Path::new("/usr/lib/systemd/system/bliti.service")
 	);
 }
 
@@ -296,7 +296,7 @@ async fn a_file_that_differs_or_has_another_mode_is_not_done() {
 
 	let bench = system();
 	installed(&bench);
-	let binary = bench.root.join("usr/local/bin/bliti");
+	let binary = bench.root.join("usr/bin/bliti");
 	fs::set_permissions(&binary, Permissions::from_mode(0o644)).unwrap();
 	let done = step(&bench).done().await;
 	assert_eq!(done.state, DoneState::NotDone);
@@ -389,7 +389,7 @@ async fn the_software_is_installed_with_its_modes_and_enabled_and_nothing_is_lef
 	let state = bench.state.lock().unwrap();
 	assert_eq!((state.mounts, state.mappings), (0, 0));
 	drop(state);
-	let litter: Vec<_> = fs::read_dir(bench.root.join("etc/systemd/system"))
+	let litter: Vec<_> = fs::read_dir(bench.root.join("usr/lib/systemd/system"))
 		.unwrap()
 		.map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
 		.filter(|name| name.starts_with('.'))
@@ -405,13 +405,18 @@ async fn a_file_added_to_the_medium_is_installed_with_no_change_to_the_step() {
 		&bench
 			.images
 			.join(TREE)
-			.join("etc/systemd/journald.conf.d/10-bliti.conf"),
+			.join("usr/lib/systemd/journald.conf.d/10-bliti.conf"),
 		b"[Journal]\n",
 		0o644,
 	);
 	assert_eq!(ran(&bench).await.state, StepState::Passed);
 	assert_eq!(
-		fs::read(bench.root.join("etc/systemd/journald.conf.d/10-bliti.conf")).unwrap(),
+		fs::read(
+			bench
+				.root
+				.join("usr/lib/systemd/journald.conf.d/10-bliti.conf")
+		)
+		.unwrap(),
 		b"[Journal]\n"
 	);
 }
@@ -423,7 +428,7 @@ async fn a_file_that_differs_a_wrong_mode_and_a_wrong_link_are_replaced() {
 	installed(&bench);
 	fs::write(bench.root.join(SERVICE), b"an older unit").unwrap();
 	fs::set_permissions(
-		bench.root.join("usr/local/bin/bliti"),
+		bench.root.join("usr/bin/bliti"),
 		Permissions::from_mode(0o600),
 	)
 	.unwrap();
@@ -440,7 +445,8 @@ async fn a_system_already_holding_the_software_is_left_unwritten() {
 	let bench = system();
 	installed(&bench);
 	let dirs = [
-		bench.root.join("usr/local/bin"),
+		bench.root.join("usr/bin"),
+		bench.root.join("usr/lib/systemd/system"),
 		bench.root.join("etc/systemd/system"),
 		bench
 			.root
@@ -489,7 +495,7 @@ async fn a_file_that_cannot_be_written_fails_the_step_saying_which() {
 	assert_eq!(report.state, StepState::Failed);
 	let reason = report.reason.unwrap();
 	assert!(
-		reason.contains("cannot write /etc/systemd/system/bliti.service"),
+		reason.contains("cannot write /usr/lib/systemd/system/bliti.service"),
 		"{reason}"
 	);
 }

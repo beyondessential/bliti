@@ -30,7 +30,7 @@ mod network;
 const TREE: &str = "system";
 
 /// The service, under the root filesystem.
-const SERVICE: &str = "etc/systemd/system/bliti.service";
+const SERVICE: &str = "usr/lib/systemd/system/bliti.service";
 
 /// The link, under the root filesystem, that enables the service.
 const ENABLED: &str = "etc/systemd/system/multi-user.target.wants/bliti.service";

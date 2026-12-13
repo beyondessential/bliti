@@ -120,7 +120,7 @@ check "the root carries the manifest" cmp -s "$dir/$name.txt" "$share/manifest"
 check "the data partition carries the manifest" cmp -s "$dir/$name.txt" "$mnt/data/manifest.txt"
 
 check "the root carries bliti" cmp -s "$repo/target/device/aarch64-unknown-linux-gnu/release/bliti" \
-	"$root/usr/local/bin/bliti"
+	"$root/usr/bin/bliti"
 check "provisioning mode is enabled" \
 	test -L "$root/etc/systemd/system/multi-user.target.wants/bliti-provision.service"
 check "the medium unit is enabled" \
@@ -136,8 +136,12 @@ no_daemon() {
 	! find "$root/etc/systemd" "$root/usr/lib/systemd" -name bliti.service | grep -q .
 }
 check "the ordinary daemon is not installed" no_daemon
-check "bluetoothd is peripheral-only" test -f "$root/etc/bluetooth/bliti.conf" -a \
-	-f "$root/etc/systemd/system/bluetooth.service.d/10-bliti.conf"
+peripheral_only() {
+	cmp -s "$repo/services/bliti-bluetoothd.conf" "$root/usr/share/bliti/bluetoothd.conf" &&
+		cmp -s "$repo/services/bliti-bluetooth-dropin.conf" \
+			"$root/usr/lib/systemd/system/bluetooth.service.d/10-bliti.conf"
+}
+check "bluetoothd is peripheral-only" peripheral_only
 for tty in getty@tty1 serial-getty@ttyAMA10; do
 	check "$tty opens the console command with no login" grep -qe \
 		'--autologin root --login-program /usr/local/libexec/bliti-provision-console' \
@@ -185,17 +189,15 @@ check "the root carries the HAT overlay" cmp -s "$repo/target/hat/tamanu-iti-v4.
 for eep in "$repo"/target/hat/tamanu-iti-v*.eep; do
 	check "the root carries $(basename "$eep")" cmp -s "$eep" "$share/$(basename "$eep")"
 done
-# The Iti's software the step `software` installs: where it installs, its source, and its mode.
+# The Iti's software the step `software` installs: where it installs, its source, and its mode. That
+# is the package's layout (PKG), with the fleet's options (PDSK).
 software=(
-	"usr/local/bin/bliti|$repo/target/device/aarch64-unknown-linux-gnu/release/bliti|755"
-	"etc/systemd/system/bliti.service|$repo/services/bliti.service|644"
-	"etc/bluetooth/bliti.conf|$repo/services/bliti-bluetoothd.conf|644"
-	"etc/systemd/system/bluetooth.service.d/10-bliti.conf|$repo/services/bliti-bluetooth-dropin.conf|644"
-	"etc/systemd/journald.conf.d/10-bliti.conf|$repo/services/bliti-journald.conf|644"
+	"usr/bin/bliti|$repo/target/device/aarch64-unknown-linux-gnu/release/bliti|755"
 	"etc/bliti/daemon.env|$repo/services/bliti-daemon.env|644"
-	"etc/systemd/system/iwd.service.d/10-bliti.conf|$repo/services/bliti-iwd-dropin.conf|644"
-	"etc/systemd/system/bliti-hostapd@.service|$repo/services/bliti-hostapd@.service|644"
 )
+while read -r file path mode; do
+	software+=("$path|$repo/services/$file|$mode")
+done < <(grep -v -e '^#' -e '^\s*$' "$repo/services/files")
 for entry in "${software[@]}"; do
 	IFS='|' read -r path source mode <<<"$entry"
 	check "the root carries /$path to install" cmp -s "$source" "$share/system/$path"
