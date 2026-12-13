@@ -67,3 +67,16 @@ Verified rather than taken on trust:
 Still as it was, and said in the report: the off-air notice keeps its `aria-label`, so the region landmark the reviewer objected to remains. The announced sentence now trails ("Bluetooth is off. The Iti goes off the air") because the countdown is held out of the live region.
 
 Checkpoint: `cargo fmt --check` clean; workspace tests 1181 + 249 + 33 passing with only the known root-filesystem failure; clippy clean bar two pre-existing deprecations; Playwright 741 passing.
+
+## Round 2
+
+Five reviewers over the new diff (round 1's fixes added about 1,040 lines), each briefed with a ledger of what round 1 settled and told to attack the fixes rather than re-report them. Performance and conventions were run as one agent with two lenses, since round 1's performance findings were nearly spent.
+
+Round 2 earned its place: the bugs and performance reviewers independently found that round 1's own button fix introduced a critical. Moving from a 20 ms poll to a kernel line request put presses into an unbounded channel that nothing drains while Bluetooth is on, so a stale press opens a window the instant the device is taken off the air. The polled button it replaced really did drop those presses. Confirmed against the code.
+
+The accessibility reviewer found that round 1's other fix, holding the countdown out of the live region, left the announced sentence a fragment and made it announce twice. Also confirmed.
+
+Log-only, not filed:
+
+- The live region is mounted already filled, which several screen reader pairings do not announce. Every `role="status"` in the app is mounted that way, in `App.jsx`, `Network.jsx`, `Setup.jsx`, `SignIn.jsx`, `Tailscale.jsx` and `Status.jsx`, so the notice follows the established pattern and changing only this one would make the app inconsistent for no gain. It also falls at the same line as the landmark nit.
+- The bugs reviewer checked the two `Drop` guards hard and found them sound: `go` clears `held` before spawning so there is no double go and no spurious release, and a drop on a send error, on an early return and on cancellation each carries the act out once.
