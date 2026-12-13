@@ -46,3 +46,11 @@ Fixed, in three commits over disjoint trees:
 The install test now covers the first of those: its fake `systemctl` fails for any unit named in a file the check writes, and the new section makes `daemon-reload` and a watched restart fail across an upgrade and the stop and restarts fail across `dpkg -r` and `dpkg -P`. Checked against a copy of the package with every `|| true` stripped: six of the seven new checks fail there.
 
 Corrected during the round: the cache finding was wrong, the restore-keys it asks for having been in the block all along. Skipped as wrong, and the reason I first skipped it with was withdrawn.
+
+Checkpoint before round 2: shellcheck clean over all seven `packaging/deb/` scripts, `just deb` builds, and `packaging/deb/test.sh` passes 46 of 47 checks against an amd64 repack of the real package, the one failure being "it is for arm64 alone", which a repack cannot pass. The branch is pushed and in sync.
+
+## Round 2
+
+Reviewers: bugs (Sonnet), security (Opus), design and architecture (Opus), repository conventions (Sonnet), and test coverage against PKG's criteria (Sonnet) in place of performance, which round 1 exhausted. Each brief carried round 1's fixes and decisions, so a settled finding is not raised again, and the round-1 fixes are themselves in scope.
+
+Findings: pending.
