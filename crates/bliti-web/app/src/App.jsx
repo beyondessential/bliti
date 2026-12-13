@@ -15,7 +15,7 @@ import Tailscale from './Tailscale.jsx'
 import { CLIENT_VERSION, NEEDS_CHOOSER, NOTHING_PICKED, createClient } from './client.js'
 import { clockOf } from './clock.js'
 import { FAKE_CODE } from './fake/device.js'
-import { applyBatch, entryOf, hasValue, isEnded, statusOf as statusIs } from './readings.js'
+import { applyBatch, entryOf, hasValue, isEnded, isOffAir, statusOf as statusIs } from './readings.js'
 import { loadOn, loadRecent, remember, saveOn, saveRecent, suffix } from './remembered.js'
 import { useSetupSession } from './session.js'
 import { statusRows } from './status.js'
@@ -35,6 +35,10 @@ const STREAMED = new Set(['reading', 'end-of-batch'])
 // Nothing held of a device: no entries, and no history.
 const NOTHING_HELD = { entries: new Map(), history: new Map() }
 
+// Stands for an act this build does not know: said neutrally, and treated as a power off for whether
+// to reconnect (CTL).
+const UNKNOWN_ACT = 'unknown-act'
+
 // What the application says while a device carries an act out. Only ever that it is under way: an
 // act accepted is not an act done, and nothing is left connected to say which it was (WEB).
 const UNDER_WAY = {
@@ -42,6 +46,7 @@ const UNDER_WAY = {
 	reboot: 'Rebooting…',
 	'power-off': 'Shutting down…',
 	'bluetooth-off': 'Turning Bluetooth off…',
+	[UNKNOWN_ACT]: 'Working on it…',
 }
 
 // What the application says where it offers to find a device again that is off the air (WEB).
@@ -143,9 +148,10 @@ export default function App() {
 	// The device's clock, as the newest stamp of the last batch and when it arrived, which a countdown
 	// is drawn against (NFO).
 	const [clock, setClock] = useState(null)
-	// Whether the device reports its Bluetooth off, for the callbacks, and whether the act under way
-	// leaves it off the air when it is done: a reboot ends the window that let it be reached (WEB).
-	const offAir_ = useRef(false)
+	// What is held, as the callbacks see it the moment a batch is applied, and whether the act under
+	// way leaves the device off the air when it is done: a reboot ends the window that let it be
+	// reached, which the held Bluetooth says (WEB).
+	const held_ = useRef(NOTHING_HELD)
 	const staysOff_ = useRef(false)
 	const [notices, setNotices] = useState([])
 	// The latest network check the device sent while the channel has been open, from whichever screen
@@ -192,6 +198,7 @@ export default function App() {
 	// code stays held, the fake device's as one let go of (`keepsFake`).
 	const letGo = useCallback(() => {
 		opening()
+		held_.current = NOTHING_HELD
 		setHeld(NOTHING_HELD)
 		away_.current = null
 		setAway(null)
@@ -246,13 +253,13 @@ export default function App() {
 	}, [])
 
 	// The device is about to carry out an act: say so until it is over (WEB). An act this build does
-	// not know is treated as a power off (CTL).
+	// not know is said neutrally and treated as a power off (CTL).
 	const startGoing = useCallback(
 		(act, cause = null) => {
 			if (going_.current) return
-			const known = UNDER_WAY[act] ? act : 'power-off'
+			const known = UNDER_WAY[act] ? act : UNKNOWN_ACT
 			going_.current = known
-			staysOff_.current = known === 'bluetooth-off' || (known === 'reboot' && offAir_.current)
+			staysOff_.current = known === 'bluetooth-off' || (known === 'reboot' && isOffAir([...held_.current.entries.values()]))
 			setGoing(known)
 			setCause(cause)
 			toLanding()
@@ -282,7 +289,8 @@ export default function App() {
 						const first = first_.current
 						pending_.current = []
 						first_.current = false
-						setHeld((held) => applyBatch(held, batch, first))
+						held_.current = applyBatch(held_.current, batch, first)
+						setHeld(held_.current)
 						const stamped = clockOf(batch)
 						if (stamped) setClock(stamped)
 						setSettled(true)
@@ -493,7 +501,7 @@ export default function App() {
 		setConnected(false)
 		setPhase(null)
 		const act = going_.current
-		if (act === 'power-off' || staysOff_.current) {
+		if (act === 'power-off' || act === UNKNOWN_ACT || staysOff_.current) {
 			// Said for long enough to be read, then gone, saying how to find a device that is off the air
 			// again (WEB).
 			const problem = staysOff_.current ? { kind: 'off-air', detail: OFF_AIR } : null
@@ -680,7 +688,6 @@ export default function App() {
 		}))
 
 	const all = [...entries.values()]
-	offAir_.current = all.some((entry) => entry.name === 'bluetooth' && entry.value === 'off')
 	// The devices the application remembers that it lists: the fake device only in dev mode (WEB).
 	const listed = dev ? recent : recent?.filter((each) => each.code !== FAKE_CODE)
 

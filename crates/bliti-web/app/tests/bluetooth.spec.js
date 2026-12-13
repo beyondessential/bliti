@@ -13,6 +13,7 @@ import {
 	feed,
 	message,
 	openChannel,
+	openChecking,
 	openPower,
 	openReadings,
 	powerSent,
@@ -137,6 +138,13 @@ test.describe('the Status screen while Bluetooth is off', () => {
 		expect(await actsSent(page)).toEqual([{ type: 'bluetooth-act', act: 'turn-on' }])
 	})
 
+	test('announces the state once, keeping the ticking countdown out of the live region', async ({ page }) => {
+		await openChannel(page, bluetooth('off', 200_000), windowLeft(80_000), stamp(200_000))
+		const live = notice(page).getByRole('status')
+		await expect(live).toHaveText('Bluetooth is off. The Iti goes off the air')
+		await expect(notice(page)).toContainText(/off the air in (8:00|7:5\d)/)
+	})
+
 	test('renders the reason of a refused turn-on as the device wrote it', async ({ page }) => {
 		await openChannel(page, bluetooth('off'), windowLeft(1))
 		await sayOnBluetooth(page, { type: 'bluetooth-acts', acts: ['turn-off', 'turn-on'] })
@@ -166,6 +174,22 @@ test.describe('when the device goes off the air', () => {
 		await openChannel(page, bluetooth('off'), windowLeft(1))
 		await emit(page, message({ type: 'going-away', act: 'bluetooth-off', cause: 'window-ended' }))
 		await expect(page.getByRole('status')).toHaveText('The Bluetooth window has ended.')
+		await closeChannel(page)
+		await expect(page.getByText('Press the USER button inside the Iti first.')).toBeVisible()
+		expect(await page.evaluate(() => window.__blitiReconnects)).toBe(0)
+	})
+
+	test('a reboot announced in the same turn as the batch reporting Bluetooth off still stays off', async ({ page }) => {
+		await openChecking(page)
+		await page.evaluate(
+			([off, going]) => {
+				window.__blitiEmit(off)
+				window.__blitiEmit({ kind: 'message', message: { type: 'end-of-batch' } })
+				window.__blitiEmit(going)
+			},
+			[bluetooth('off'), message({ type: 'going-away', act: 'reboot', cause: 'manual-control' })],
+		)
+		await expect(page.getByRole('status')).toHaveText('Rebooting…')
 		await closeChannel(page)
 		await expect(page.getByText('Press the USER button inside the Iti first.')).toBeVisible()
 		expect(await page.evaluate(() => window.__blitiReconnects)).toBe(0)

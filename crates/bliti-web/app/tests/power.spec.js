@@ -512,10 +512,10 @@ test.describe('when the device goes away', () => {
 	})
 
 	// CTL has a client treat an act it does not recognise as a power off.
-	test('an act this build does not know is treated as a power off', async ({ page }) => {
+	test('an act this build does not know is said neutrally and treated as a power off', async ({ page }) => {
 		await openChannel(page)
 		await emit(page, message({ type: 'going-away', act: 'hibernate', cause: 'manual-control' }))
-		await expect(page.getByRole('status')).toHaveText('Shutting down…')
+		await expect(page.getByRole('status')).toHaveText('Working on it…')
 		await closeChannel(page)
 		await expect(page.getByRole('button', { name: 'Find my Iti' })).toBeVisible()
 		expect(await page.evaluate(() => window.__blitiReconnects)).toBe(0)

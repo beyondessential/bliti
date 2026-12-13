@@ -552,3 +552,8 @@ function traitText(value) {
 	}
 	return String(value)
 }
+
+/// Whether the device reports its Bluetooth off, which it can then only be reached in a window.
+export function isOffAir(entries) {
+	return entries.some((entry) => entry.name === 'bluetooth' && entry.value === 'off')
+}

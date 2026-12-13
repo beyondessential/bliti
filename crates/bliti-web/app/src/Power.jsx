@@ -12,12 +12,14 @@ import {
 	formatDuration,
 	groupByName,
 	identityKey,
+	isOffAir,
 	labelOf,
 	partnerOf,
 	reasonOf,
 	scaleOf,
 	tone,
 } from './readings.js'
+import { BLUETOOTH_ACTS } from './services.js'
 
 /// The acts this build knows, in the order it offers them, and what it calls each (CSCR).
 export const ACTS = [
@@ -44,27 +46,6 @@ export const ACTS = [
 		question: 'Power off the Iti?',
 		warning: 'It stays off until it is turned on at the device.',
 		danger: true,
-	},
-]
-
-/// The Bluetooth acts this build knows, in the order it offers them, and what it calls each. Turning
-/// on is asked for without a confirmation (CSCR).
-export const BLUETOOTH_ACTS = [
-	{
-		act: 'turn-off',
-		name: 'Turn Bluetooth off',
-		hint: 'Turning it back on needs the USER button.',
-		button: 'Turn off',
-		question: 'Turn Bluetooth off?',
-		warning:
-			'Every connection to the Iti ends. It stays off the air until someone presses the USER button inside it and turns Bluetooth on within ten minutes.',
-		danger: true,
-	},
-	{
-		act: 'turn-on',
-		name: 'Turn Bluetooth on',
-		hint: 'Keeps the Iti on the air.',
-		button: 'Turn on',
 	},
 ]
 
@@ -134,7 +115,7 @@ export default function Power({ client, entries, onActivity, onEvent, onAccepted
 	}
 
 	// A reboot ends the window a device whose Bluetooth is off is reached in (CSCR).
-	const offAir = entries.some((entry) => entry.name === 'bluetooth' && entry.value === 'off')
+	const offAir = isOffAir(entries)
 	const offered = (acts ?? []).map((each) =>
 		each.act === 'reboot' && offAir ? { ...each, warning: REBOOT_OFF_AIR } : each,
 	)

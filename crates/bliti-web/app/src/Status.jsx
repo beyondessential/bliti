@@ -6,7 +6,8 @@ import { Fragment, useState } from 'react'
 
 import { useActs } from './acts.js'
 import { formatCountdown, useNow, windowLeft } from './clock.js'
-import { ROW_ACTS, tailscaleRowAct, tamanuRowAct, verdict } from './services.js'
+import { isOffAir } from './readings.js'
+import { BLUETOOTH_ACTS, ROW_ACTS, tailscaleRowAct, tamanuRowAct, verdict } from './services.js'
 import { IN_PROGRESS, NOT_WELL, WARNING, WELL } from './status.js'
 
 /// The rows and Advanced, beneath the title the application gives the screen, with a notice above the
@@ -80,11 +81,13 @@ export default function Status({
 	)
 }
 
+const TURN_ON = BLUETOOTH_ACTS.find((each) => each.act === 'turn-on')
+
 /// While the device reports its Bluetooth off, which it can only be reached in a window: that it goes
 /// off the air when the window ends, counting down, and turning Bluetooth on beside it where the
 /// device lists it, unconfirmed (STAT).
 function BluetoothOff({ entries, clock, stream }) {
-	const off = entries.some((entry) => entry.name === 'bluetooth' && entry.value === 'off')
+	const off = isOffAir(entries)
 	const opened = entries.find((entry) => entry.name === 'bluetooth-window-left')
 	const now = useNow(off)
 	if (!off) return null
@@ -94,13 +97,17 @@ function BluetoothOff({ entries, clock, stream }) {
 	return (
 		<section className="bar-state bluetooth-off" aria-label="Bluetooth is off">
 			<p>
-				<strong>Bluetooth is off.</strong>{' '}
-				{left === null ? 'The Iti goes off the air when the window ends.' : `The Iti goes off the air in ${formatCountdown(left)}.`}
+				{/* The countdown is outside the live region, so the state is announced once and the seconds are not. */}
+				<span role="status">
+					<strong>Bluetooth is off.</strong>{' '}
+					{left === null ? 'The Iti goes off the air when the window ends.' : 'The Iti goes off the air'}
+				</span>
+				{left !== null && ` in ${formatCountdown(left)}.`}
 			</p>
 			{offered && (
 				<div className="row">
 					<button onClick={() => stream.ask('turn-on')} disabled={stream.asking !== null}>
-						Turn Bluetooth on
+						{TURN_ON.name}
 					</button>
 				</div>
 			)}
