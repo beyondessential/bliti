@@ -22,8 +22,8 @@ The ruleset is made in the settings page rather than with `gh api`, because the 
   - resource owner `beyondessential`, only `beyondessential/bliti`
   - repository permissions: Contents read and write, Pull requests read and write (Metadata read comes with them)
   - expiry: as long as the organisation allows; record the date wherever renewals are tracked (open: question 6)
-  - approve it if the organisation requires approval of fine-grained tokens
-  - `gh secret set RELEASE_PLZ_TOKEN --repo beyondessential/bliti`, pasting the token at the prompt
+  - an organisation owner approves it: beyondessential's Settings → Personal access tokens → Pending requests. It reaches bliti only once approved, and its creator is emailed the outcome
+  - once approved, `gh secret set RELEASE_PLZ_TOKEN --repo beyondessential/bliti`, pasting the token at the prompt
   - check: `gh secret list --repo beyondessential/bliti` lists it
 - [ ] Run the test cases, the end-to-end ones once card N5's trust policy is in
 
