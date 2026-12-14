@@ -104,16 +104,24 @@ A system runs bliti as a Tamanu Iti, and upgrades it, only once whoever installs
 
 ## Cutting a version
 
+release-plz MUST keep a pull request open on `beyondessential/bliti` that bumps the daemon to the next version, and merging it MUST create the tag `v<version>` on the merged commit, which publishes that version.
+
+The release pull request MUST run the checks any other pull request runs.
+
 A version MUST be published only from a tag `v<version>` on `beyondessential/bliti`, where `<version>` is the version the daemon reports at the tagged commit.
 
 A tag whose version is not the daemon's MUST publish nothing, saying so.
 
 A tag naming a commit that is not on the default branch MUST publish nothing, saying so.
 
-Only release-plz and the repository's administrators MUST be able to create a tag `v<version>`, and BES Tools' upload role MUST trust only a release run from such a tag.
+Only release-plz and the repository's administrators MUST be able to create, move or delete a tag whose name starts with `v`.
+
+A version MUST be handed to BES Tools only from the GitHub environment `release` of `beyondessential/bliti`, which MUST allow deployments from tags whose names start with `v`, and from nothing else.
+
+BES Tools' upload role MUST trust `beyondessential/bliti` only as the subject `repo:beyondessential/bliti:environment:release`.
 
 > [!NOTE]
-> A tag is only a name, and the workflow a tag runs is the tagged commit's own, so a check inside it holds back only a tag pushed at the wrong commit by mistake. Who may create a tag, and the role trusting only what such a tag runs, are what keep a tag off a branch of someone's own from handing a root-installed package to every Iti.
+> A tag is only a name, and the workflow a tag runs is the tagged commit's own, so a check inside it holds back only a tag pushed at the wrong commit by mistake. Who may create a tag, and the role trusting only what such a tag runs, are what keep a tag off a branch of someone's own from handing a root-installed package to every Iti. A tag that could be moved after its version is published would stop naming the commit its attestation describes.
 
 A version once handed to BES Tools MUST NOT be replaced: handing over a version already handed over MUST fail, and leave the package already there as it was.
 
