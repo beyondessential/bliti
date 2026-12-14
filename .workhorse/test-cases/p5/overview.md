@@ -18,7 +18,7 @@ Repository settings an administrator makes, verified on GitHub. The first end-to
 ## Secret `RELEASE_PLZ_TOKEN`
 
 - [ ] The repository secret `RELEASE_PLZ_TOKEN` is a fine-grained PAT owned by a repository administrator, with resource owner `beyondessential`, access to `beyondessential/bliti` alone, and contents and pull requests read and write
-- [ ] Where the organisation requires approval of fine-grained PATs, the token is approved
+- [ ] An organisation owner has approved the token: it shows under beyondessential's Settings → Personal access tokens → Active tokens, not Pending requests
 - [ ] A push to `main` runs Release-plz and opens or updates the release pull request, authored by the token's owner (verifies spec: PKG)
 - [ ] The release pull request runs CI, and Tests pass reports on it (verifies spec: PKG)
 
