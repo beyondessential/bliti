@@ -1,0 +1,33 @@
+# Release settings on beyondessential/bliti
+
+Settings a repository administrator makes on GitHub, to PKG's "Cutting a version". The only code change is `release-plz.yml`'s comment naming the token. The test cases verify each setting; the commands under each step read back what it set.
+
+The ruleset is made in the settings page rather than with `gh api`, because the API names the admin role by a numeric ID the docs don't give, and the page picks it by name.
+
+## Checklist
+
+- [x] PKG states the tag, environment and release pull request controls
+- [x] `release-plz.yml` names the token as an administrator's fine-grained PAT
+- [ ] **Tag ruleset.** Settings → Rules → Rulesets → New ruleset → New tag ruleset:
+  - name `Release tags`, enforcement Active
+  - bypass list: Repository admin, always
+  - target tags: include by pattern `v*`
+  - rules: Restrict creations, Restrict updates, Restrict deletions; nothing else
+  - check: `gh api repos/beyondessential/bliti/rulesets --jq '.[] | select(.target == "tag")'`, then `gh api repos/beyondessential/bliti/rulesets/<id>` shows the three rules and one `RepositoryRole` bypass
+- [ ] **Environment.** Settings → Environments → New environment `release`:
+  - no required reviewers, no wait timer
+  - deployment branches and tags: Selected branches and tags, adding a tag rule `v*` and no branch rule
+  - check: `gh api repos/beyondessential/bliti/environments/release` shows `custom_branch_policies: true` and no protection rules beyond the branch policy; `gh api repos/beyondessential/bliti/environments/release/deployment-branch-policies` lists `v*` of type `tag` alone
+- [ ] **Token.** As a repository administrator, GitHub → Settings → Developer settings → Fine-grained tokens → Generate:
+  - resource owner `beyondessential`, only `beyondessential/bliti`
+  - repository permissions: Contents read and write, Pull requests read and write (Metadata read comes with them)
+  - expiry: as long as the organisation allows; record the date wherever renewals are tracked (open: question 6)
+  - approve it if the organisation requires approval of fine-grained tokens
+  - `gh secret set RELEASE_PLZ_TOKEN --repo beyondessential/bliti`, pasting the token at the prompt
+  - check: `gh secret list --repo beyondessential/bliti` lists it
+- [ ] Run the test cases, the end-to-end ones once card N5's trust policy is in
+
+## Open
+
+- Who renews the token before it expires, and where that is tracked.
+- Whether `main` requires an approving review: release pull requests are authored by the token's owner, who then cannot approve them.

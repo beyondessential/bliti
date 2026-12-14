@@ -2,8 +2,10 @@ name: Release-plz
 
 # Keeps the release pull request for the next version of bliti open (release-plz.toml), and once it
 # merges, tags the version, which publishes it (release.yml). A tag pushed with the workflow's own
-# token starts no other workflow, so RELEASE_PLZ_TOKEN, a token that can push tags and open pull
-# requests, is what lets the tag publish, and the release pull request run CI.
+# token starts no other workflow, so RELEASE_PLZ_TOKEN, a repository administrator's fine-grained
+# token with contents and pull-requests write, is what lets the tag publish, and the release pull
+# request run CI. Being an administrator's is also what lets it past the ruleset that keeps v* tags
+# to administrators (PKG).
 on:
   push:
     branches:
