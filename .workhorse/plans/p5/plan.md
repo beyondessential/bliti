@@ -25,7 +25,9 @@ The ruleset is made in the settings page rather than with `gh api`, because the 
   - an organisation owner approves it: beyondessential's Settings → Personal access tokens → Pending requests. It reaches bliti only once approved, and its creator is emailed the outcome
   - once approved, `gh secret set RELEASE_PLZ_TOKEN --repo beyondessential/bliti`, pasting the token at the prompt
   - check: `gh secret list --repo beyondessential/bliti` lists it
-- [ ] Run the test cases, the end-to-end ones once card N5's trust policy is in
+- [x] Bump the daemon to 0.1.0 for the first release: release-plz treats a package with no `v*` tag as an initial release at the version it already has, and with the changelog out of the tree it has nothing to commit, so it opened no release pull request on the first merge
+- [ ] Once the bump merges, an administrator tags the merge commit on `main`: `git tag v0.1.0 <sha> && git push origin v0.1.0`. From that tag on, release-plz opens release pull requests for later changes
+- [ ] Run the test cases
 
 ## Open
 

@@ -26,3 +26,5 @@ Repository settings an administrator makes, verified on GitHub. The first end-to
 
 - [ ] Merging the release pull request makes Release-plz create `v<version>` on the merged commit, and that tag starts Release (verifies spec: PKG)
 - [ ] Release's upload job runs as a deployment to `release`, and the version lands at `s3://bes-ops-tools/bliti/<version>/bliti-aarch64-<version>.deb` (verifies spec: PKG)
+- [ ] An administrator pushes `v0.1.0` on `main`'s commit carrying the 0.1.0 bump: Release publishes it, and `bliti 0.1.0` installs from BES Tools (verifies spec: PKG)
+- [ ] After `v0.1.0`, a change merged to `main` makes Release-plz open a release pull request proposing the next version (verifies spec: PKG)
