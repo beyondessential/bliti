@@ -9,7 +9,7 @@ The change is to `arn:aws:iam::143295493206:role/gha-tamanu-tools-upload`, made 
 
 ## Steps
 
-- [ ] Confirm card P5's `release` environment exists and allows `v*` tags only. A job naming an environment that does not exist creates it unprotected, so the trust below must not take effect before it.
+- [x] Confirm card P5's `release` environment exists and allows `v*` tags only. A job naming an environment that does not exist creates it unprotected, so the trust below must not take effect before it.
 - [ ] Add a trust statement, or add the subject to the existing statement's list. The subject is matched exactly, never with a `repo:beyondessential/bliti:*` pattern. Check it against bestool's entry in case the org has customised its OIDC subject claim.
 
   ```json
