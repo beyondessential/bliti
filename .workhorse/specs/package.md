@@ -118,7 +118,7 @@ Only release-plz and the repository's administrators MUST be able to create, mov
 
 A version MUST be handed to BES Tools only from the GitHub environment `release` of `beyondessential/bliti`, which MUST allow deployments from tags whose names start with `v`, and from nothing else.
 
-BES Tools' upload role MUST trust `beyondessential/bliti` only as the subject `repo:beyondessential/bliti:environment:release`.
+BES Tools' upload role MUST trust `beyondessential/bliti` only as the subject `repo:beyondessential@37430618/bliti@1373408996:environment:release`, the release environment's subject in GitHub's immutable format, which names the organisation and repository by their IDs as well as their names.
 
 > [!NOTE]
 > A tag is only a name, and the workflow a tag runs is the tagged commit's own, so a check inside it holds back only a tag pushed at the wrong commit by mistake. Who may create a tag, and the role trusting only what such a tag runs, are what keep a tag off a branch of someone's own from handing a root-installed package to every Iti. A tag that could be moved after its version is published would stop naming the commit its attestation describes.
