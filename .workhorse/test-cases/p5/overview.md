@@ -11,8 +11,8 @@ Repository settings an administrator makes, verified on GitHub. The first end-to
 
 ## Environment `release`
 
-- [ ] The environment `release` exists with deployment branches and tags set to selected ones, holding the tag rule `v*` and no branch rule (verifies spec: PKG)
-- [ ] It has no required reviewers and no wait timer
+- [x] The environment `release` exists with deployment branches and tags set to selected ones, holding the tag rule `v*` and no branch rule (verifies spec: PKG)
+- [x] It has no required reviewers and no wait timer
 - [ ] A job naming `environment: release` run from a branch other than a `v*` tag is refused by the environment, so never reaches its steps (verifies spec: PKG)
 
 ## Secret `RELEASE_PLZ_TOKEN`

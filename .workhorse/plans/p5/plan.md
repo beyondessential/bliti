@@ -14,7 +14,7 @@ The ruleset is made in the settings page rather than with `gh api`, because the 
   - target tags: include by pattern `v*`
   - rules: Restrict creations, Restrict updates, Restrict deletions; nothing else
   - check: `gh api repos/beyondessential/bliti/rulesets --jq '.[] | select(.target == "tag")'`, then `gh api repos/beyondessential/bliti/rulesets/<id>` shows the three rules and one `RepositoryRole` bypass
-- [ ] **Environment.** Settings → Environments → New environment `release`:
+- [x] **Environment.** Settings → Environments → New environment `release`:
   - no required reviewers, no wait timer
   - deployment branches and tags: Selected branches and tags, adding a tag rule `v*` and no branch rule
   - check: `gh api repos/beyondessential/bliti/environments/release` shows `custom_branch_policies: true` and no protection rules beyond the branch policy; `gh api repos/beyondessential/bliti/environments/release/deployment-branch-policies` lists `v*` of type `tag` alone
@@ -30,4 +30,12 @@ The ruleset is made in the settings page rather than with `gh api`, because the 
 ## Open
 
 - Who renews the token before it expires, and where that is tracked.
-- Whether `main` requires an approving review: release pull requests are authored by the token's owner, who then cannot approve them.
+
+## Read back on 2026-12-15
+
+From the public API, without signing in:
+
+- Ruleset `Release tags` is active on tags, including `refs/tags/v*`, with creation, update and deletion restricted. Its bypass list is shown only to administrators, so the admin bypass is unconfirmed.
+- Environment `release` has the tag rule `v*` alone and no protection rule beyond it.
+- `main`'s ruleset requires a pull request with no approving reviews, and `Tests pass`. A release pull request authored by the token's owner can be merged once CI passes, and it gets CI only through the token.
+- The secret cannot be read without signing in. Release-plz has run once, before these settings, and opened no release pull request; nothing since has exercised the token.
