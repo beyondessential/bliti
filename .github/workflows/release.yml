@@ -15,7 +15,7 @@ on:
 env:
   AWS_REGION: ap-southeast-2
   BUCKET: bes-ops-tools
-  # The role bestool's releases upload with, which has to trust this repository's tag pushes too.
+  # The role bestool's releases upload with, which also trusts this repository's release environment.
   UPLOAD_ROLE: arn:aws:iam::143295493206:role/gha-tamanu-tools-upload
 
 # Never cancelled, so a version is never half handed over.
