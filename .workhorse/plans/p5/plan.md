@@ -8,7 +8,7 @@ The ruleset is made in the settings page rather than with `gh api`, because the 
 
 - [x] PKG states the tag, environment and release pull request controls
 - [x] `release-plz.yml` names the token as an administrator's fine-grained PAT
-- [ ] **Tag ruleset.** Settings → Rules → Rulesets → New ruleset → New tag ruleset:
+- [x] **Tag ruleset.** Settings → Rules → Rulesets → New ruleset → New tag ruleset:
   - name `Release tags`, enforcement Active
   - bypass list: Repository admin, always
   - target tags: include by pattern `v*`
@@ -18,7 +18,7 @@ The ruleset is made in the settings page rather than with `gh api`, because the 
   - no required reviewers, no wait timer
   - deployment branches and tags: Selected branches and tags, adding a tag rule `v*` and no branch rule
   - check: `gh api repos/beyondessential/bliti/environments/release` shows `custom_branch_policies: true` and no protection rules beyond the branch policy; `gh api repos/beyondessential/bliti/environments/release/deployment-branch-policies` lists `v*` of type `tag` alone
-- [ ] **Token.** As a repository administrator, GitHub → Settings → Developer settings → Fine-grained tokens → Generate:
+- [x] **Token.** As a repository administrator, GitHub → Settings → Developer settings → Fine-grained tokens → Generate:
   - resource owner `beyondessential`, only `beyondessential/bliti`
   - repository permissions: Contents read and write, Pull requests read and write (Metadata read comes with them)
   - expiry: as long as the organisation allows; record the date wherever renewals are tracked (open: question 6)
@@ -35,7 +35,7 @@ The ruleset is made in the settings page rather than with `gh api`, because the 
 
 From the public API, without signing in:
 
-- Ruleset `Release tags` is active on tags, including `refs/tags/v*`, with creation, update and deletion restricted. Its bypass list is shown only to administrators, so the admin bypass is unconfirmed.
+- Ruleset `Release tags` is active on tags, including `refs/tags/v*`, with creation, update and deletion restricted. Its bypass list is shown only to administrators; Rohan confirmed it holds the admin role.
 - Environment `release` has the tag rule `v*` alone and no protection rule beyond it.
 - `main`'s ruleset requires a pull request with no approving reviews, and `Tests pass`. A release pull request authored by the token's owner can be merged once CI passes, and it gets CI only through the token.
-- The secret cannot be read without signing in. Release-plz has run once, before these settings, and opened no release pull request; nothing since has exercised the token.
+- The secret cannot be read without signing in; Rohan confirmed the token is approved and set. Release-plz has run once, before these settings, and opened no release pull request; nothing since has exercised the token.
