@@ -41,3 +41,7 @@ From the public API, without signing in:
 - Environment `release` has the tag rule `v*` alone and no protection rule beyond it.
 - `main`'s ruleset requires a pull request with no approving reviews, and `Tests pass`. A release pull request authored by the token's owner can be merged once CI passes, and it gets CI only through the token.
 - The secret cannot be read without signing in; Rohan confirmed the token is approved and set. Release-plz has run once, before these settings, and opened no release pull request; nothing since has exercised the token.
+
+## Against bestool
+
+bestool releases with no one stepping in: its release-plz releases any version crates.io lacks on every push to `main` (`release_always` left at true), and auto-merges its release pull request unless it carries `release-hold`. bliti keeps `release_always = false`, so only a merged release pull request publishes and a version bumped by hand does not, and its release pull requests are merged by hand, so someone decides when a version reaches every Iti. The cost is the first version, tagged by hand once.
