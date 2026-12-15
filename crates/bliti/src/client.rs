@@ -424,6 +424,15 @@ pub async fn connect(
 					)) => {
 						println!("tamanu:   a Tamanu-stream message");
 					}
+					// The Bluetooth stream of BTC. This diagnostic client opens none.
+					Ok(Reading::Message(
+						Message::Bluetooth
+						| Message::BluetoothActs { .. }
+						| Message::BluetoothAct { .. }
+						| Message::BluetoothAccepted,
+					)) => {
+						println!("bluetooth: a Bluetooth-stream message");
+					}
 					// The provisioning stream of PRS. This diagnostic client opens none.
 					Ok(Reading::Message(
 						Message::Provision

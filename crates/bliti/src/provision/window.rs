@@ -8,7 +8,7 @@ use tokio::{
 	time::{Instant, sleep_until},
 };
 
-use super::button::Button;
+use crate::button::Button;
 
 /// How long a press of the USER button puts the device on the air for.
 pub const WINDOW: Duration = Duration::from_secs(5 * 60);
@@ -204,7 +204,7 @@ mod tests {
 	use std::sync::{Arc, Mutex};
 
 	use super::*;
-	use crate::provision::button::{Fake, Presser};
+	use crate::button::{Fake, Presser};
 
 	const MINUTE: Duration = Duration::from_secs(60);
 

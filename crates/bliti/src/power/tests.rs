@@ -1,5 +1,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use tokio_util::compat::TokioAsyncReadCompatExt;
+
 use super::*;
 
 /// What happened while going away, in the order it happened.
@@ -69,10 +71,11 @@ fn every_act_has_one_wire_name() {
 fn every_cause_has_its_wire_name() {
 	assert_eq!(Cause::ManualControl.name(), "manual-control");
 	assert_eq!(Cause::LowBattery.name(), "low-battery");
+	assert_eq!(Cause::WindowEnded.name(), "window-ended");
 }
 
 const MANUAL: fn(Act) -> Going = |act| Going {
-	act,
+	act: Away::Power(act),
 	cause: Cause::ManualControl,
 };
 
@@ -84,7 +87,7 @@ fn cannot(at: &str, reason: &str) -> CannotAct {
 }
 
 const LOW_BATTERY: Going = Going {
-	act: Act::PowerOff,
+	act: Away::Power(Act::PowerOff),
 	cause: Cause::LowBattery,
 };
 
@@ -98,17 +101,19 @@ async fn only_the_first_listed_act_is_accepted() {
 	let _session = controller.session();
 
 	assert_eq!(
-		controller.ask("restart", &peer),
-		Err(cannot("$['act']", "this device cannot restart"))
+		controller.ask("restart", &peer).unwrap_err(),
+		cannot("$['act']", "this device cannot restart")
 	);
 	assert_eq!(
-		controller.ask("hibernate", &peer),
-		Err(cannot("$['act']", "this device cannot hibernate"))
+		controller.ask("hibernate", &peer).unwrap_err(),
+		cannot("$['act']", "this device cannot hibernate")
 	);
-	assert_eq!(controller.ask("reboot", &peer), Ok(Act::Reboot));
+	// Held, so the act accepted stays the one the slot is taken for.
+	let rebooting = controller.ask("reboot", &peer).expect("accepted");
+	assert_eq!(rebooting.act(), Act::Reboot);
 	assert_eq!(
-		controller.ask("power-off", &peer),
-		Err(cannot("$", "the device is already rebooting"))
+		controller.ask("power-off", &peer).unwrap_err(),
+		cannot("$", "the device is already rebooting")
 	);
 }
 
@@ -121,8 +126,12 @@ async fn going_away_tells_every_feed_then_ends_every_session_then_acts() {
 	let mut second = controller.feed();
 	let mut session = controller.session();
 
-	let act = controller.ask("reboot", &Peer::default()).unwrap();
-	controller.go(MANUAL(act));
+	// Carrying the acceptance out goes away, as serving the stream does.
+	let accepted = controller
+		.ask("reboot", &Peer::default())
+		.expect("accepted");
+	assert_eq!(accepted.act(), Act::Reboot);
+	accepted.carry_out();
 
 	assert_eq!(first.going().await, MANUAL(Act::Reboot));
 	assert_eq!(second.going().await, MANUAL(Act::Reboot));
@@ -152,7 +161,10 @@ async fn going_away_tells_every_feed_then_ends_every_session_then_acts() {
 async fn a_feed_opened_while_going_is_told_at_once() {
 	let (controller, _) = controller(vec![Act::Restart], false);
 	let _session = controller.session();
-	controller.go(MANUAL(controller.ask("restart", &Peer::default()).unwrap()));
+	controller
+		.ask("restart", &Peer::default())
+		.expect("accepted")
+		.carry_out();
 	tokio::time::sleep(Duration::from_millis(50)).await;
 
 	let mut late = controller.feed();
@@ -169,9 +181,10 @@ async fn a_feed_opened_while_going_is_told_at_once() {
 #[tokio::test]
 async fn a_failed_act_leaves_the_device_taking_acts_again() {
 	let (controller, steps) = controller(vec![Act::PowerOff], true);
-	controller.go(MANUAL(
-		controller.ask("power-off", &Peer::default()).unwrap(),
-	));
+	controller
+		.ask("power-off", &Peer::default())
+		.expect("accepted")
+		.carry_out();
 	until(&steps, 2).await;
 	tokio::time::sleep(Duration::from_millis(50)).await;
 
@@ -182,8 +195,11 @@ async fn a_failed_act_leaves_the_device_taking_acts_again() {
 		"a session opened after the failure is left alone"
 	);
 	assert_eq!(
-		controller.ask("power-off", &Peer::default()),
-		Ok(Act::PowerOff)
+		controller
+			.ask("power-off", &Peer::default())
+			.expect("accepted")
+			.act(),
+		Act::PowerOff
 	);
 }
 
@@ -218,11 +234,8 @@ async fn an_act_after_a_low_battery_shutdown_is_refused() {
 	assert_eq!(controller.low_battery(|| {}), Ok(()));
 	for act in ["reboot", "power-off"] {
 		assert_eq!(
-			controller.ask(act, &Peer::default()),
-			Err(cannot(
-				"$",
-				"the device is already powering off for a low battery"
-			))
+			controller.ask(act, &Peer::default()).unwrap_err(),
+			cannot("$", "the device is already powering off for a low battery")
 		);
 	}
 	assert_eq!(
@@ -237,7 +250,9 @@ async fn an_act_after_a_low_battery_shutdown_is_refused() {
 async fn no_low_battery_shutdown_after_an_accepted_act() {
 	let (controller, _) = controller(vec![Act::Reboot, Act::PowerOff], false);
 	let _session = controller.session();
-	assert_eq!(controller.ask("reboot", &Peer::default()), Ok(Act::Reboot));
+	let _rebooting = controller
+		.ask("reboot", &Peer::default())
+		.expect("accepted");
 	let not_begun = controller.low_battery(|| {}).unwrap_err();
 	assert_eq!(not_begun, NotBegun::AlreadyGoing(MANUAL(Act::Reboot)));
 	assert_eq!(not_begun.to_string(), "the device is already rebooting");
@@ -251,7 +266,10 @@ async fn a_device_that_cannot_power_off_begins_no_shutdown() {
 	let not_begun = controller.low_battery(|| {}).unwrap_err();
 	assert_eq!(not_begun, NotBegun::CannotPowerOff);
 	assert_eq!(not_begun.to_string(), "this device cannot power off");
-	assert_eq!(controller.ask("reboot", &Peer::default()), Ok(Act::Reboot));
+	let rebooting = controller
+		.ask("reboot", &Peer::default())
+		.expect("accepted");
+	assert_eq!(rebooting.act(), Act::Reboot);
 	assert!(steps.lock().unwrap().is_empty());
 }
 
@@ -293,7 +311,259 @@ async fn the_run_is_recorded_before_going_away_and_only_when_begun() {
 
 	let (already, _) = controller(vec![Act::Reboot, Act::PowerOff], false);
 	let _session = already.session();
-	assert_eq!(already.ask("reboot", &Peer::default()), Ok(Act::Reboot));
+	let _rebooting = already.ask("reboot", &Peer::default()).expect("accepted");
 	assert!(already.low_battery(|| ran = true).is_err());
 	assert!(!ran);
+}
+
+const BLUETOOTH_OFF: Going = Going {
+	act: Away::BluetoothOff,
+	cause: Cause::ManualControl,
+};
+
+/// Turning Bluetooth off goes away as an act does, carries no act out, and leaves the device taking
+/// acts and sessions again once every connection has ended (BTC, "Ending every connection").
+#[tokio::test]
+async fn bluetooth_off_goes_away_then_lets_the_slot_go() {
+	let (controller, steps) = controller(vec![Act::Reboot], false);
+	let mut feed = controller.feed();
+	let mut session = controller.session();
+	controller.take(BLUETOOTH_OFF).unwrap();
+	controller.go(BLUETOOTH_OFF);
+
+	assert_eq!(feed.going().await, BLUETOOTH_OFF);
+	assert_eq!(BLUETOOTH_OFF.act.name(), "bluetooth-off");
+	feed.told();
+	tokio::time::timeout(Duration::from_secs(1), session.ending())
+		.await
+		.expect("every session ends once every feed is told");
+	drop(session);
+	assert_eq!(until(&steps, 1).await, vec![Step::Ended]);
+	tokio::time::sleep(Duration::from_millis(50)).await;
+	assert_eq!(steps.lock().unwrap().len(), 1, "nothing is carried out");
+
+	assert_eq!(controller.busy(), None);
+	let mut later = controller.session();
+	let ending = tokio::time::timeout(Duration::from_millis(100), later.ending()).await;
+	assert!(ending.is_err(), "a session opened afterwards is left alone");
+	assert_eq!(
+		controller
+			.ask("reboot", &Peer::default())
+			.expect("accepted")
+			.act(),
+		Act::Reboot
+	);
+}
+
+/// A power act asked for while Bluetooth is being turned off is refused at the whole message, and a
+/// Bluetooth act cannot take the slot while a power act holds it (CTL, BTC).
+#[tokio::test]
+async fn power_and_bluetooth_acts_refuse_each_other() {
+	let (turning_off, _) = controller(vec![Act::Reboot], false);
+	let _session = turning_off.session();
+	turning_off.take(BLUETOOTH_OFF).unwrap();
+	assert_eq!(
+		turning_off.ask("reboot", &Peer::default()).unwrap_err(),
+		cannot("$", "the device is already turning Bluetooth off")
+	);
+
+	let (rebooting, _) = controller(vec![Act::Reboot], false);
+	let _session = rebooting.session();
+	let _accepted = rebooting.ask("reboot", &Peer::default()).expect("accepted");
+	assert_eq!(rebooting.take(BLUETOOTH_OFF), Err(MANUAL(Act::Reboot)));
+}
+
+/// A stream whose writes fail once the link is broken, so an acceptance cannot be delivered.
+struct Broken<S> {
+	inner: S,
+	broken: Arc<AtomicBool>,
+}
+
+impl<S: AsyncRead + Unpin> AsyncRead for Broken<S> {
+	fn poll_read(
+		mut self: std::pin::Pin<&mut Self>,
+		cx: &mut std::task::Context<'_>,
+		buf: &mut [u8],
+	) -> std::task::Poll<std::io::Result<usize>> {
+		std::pin::Pin::new(&mut self.inner).poll_read(cx, buf)
+	}
+}
+
+impl<S: AsyncWrite + Unpin> AsyncWrite for Broken<S> {
+	fn poll_write(
+		mut self: std::pin::Pin<&mut Self>,
+		cx: &mut std::task::Context<'_>,
+		buf: &[u8],
+	) -> std::task::Poll<std::io::Result<usize>> {
+		if self.broken.load(Ordering::SeqCst) {
+			return std::task::Poll::Ready(Err(std::io::Error::other("the link is gone")));
+		}
+		std::pin::Pin::new(&mut self.inner).poll_write(cx, buf)
+	}
+
+	fn poll_flush(
+		mut self: std::pin::Pin<&mut Self>,
+		cx: &mut std::task::Context<'_>,
+	) -> std::task::Poll<std::io::Result<()>> {
+		std::pin::Pin::new(&mut self.inner).poll_flush(cx)
+	}
+
+	fn poll_close(
+		mut self: std::pin::Pin<&mut Self>,
+		cx: &mut std::task::Context<'_>,
+	) -> std::task::Poll<std::io::Result<()>> {
+		std::pin::Pin::new(&mut self.inner).poll_close(cx)
+	}
+}
+
+/// An act whose acceptance cannot be written is carried out all the same, and the going-away slot
+/// it took is let go rather than stranded, so the device still takes acts (CTL, "Going away").
+#[tokio::test]
+async fn an_act_whose_answer_is_not_delivered_is_still_carried_out() {
+	// The act fails, so the device is left taking acts again and the slot can be seen let go.
+	let (controller, steps) = controller(vec![Act::Reboot], true);
+	let broken = Arc::new(AtomicBool::new(false));
+	let (client, device) = tokio::io::duplex(1 << 14);
+	let serving = {
+		let controller = controller.clone();
+		let mut device = Broken {
+			inner: device.compat(),
+			broken: broken.clone(),
+		};
+		tokio::spawn(async move { serve(&mut device, &controller, &Peer::default()).await })
+	};
+	let mut client = client.compat();
+	let listed = read_message(&mut client)
+		.await
+		.unwrap()
+		.expect("the acts the device lists");
+	assert!(matches!(
+		read::<Message>(&listed),
+		Ok(Reading::Message(Message::Acts { .. }))
+	));
+
+	broken.store(true, Ordering::SeqCst);
+	let ask = Message::Act {
+		act: "reboot".to_owned(),
+	};
+	write_message(&mut client, &ask.to_json()).await.unwrap();
+	assert!(
+		tokio::time::timeout(Duration::from_secs(2), serving)
+			.await
+			.expect("the stream ends")
+			.unwrap()
+			.is_err(),
+		"the broken write ends the stream"
+	);
+
+	// The act could not be carried out, so the slot is let go and a later act is accepted.
+	tokio::time::timeout(Duration::from_secs(5), async {
+		while controller.busy().is_some() {
+			tokio::time::sleep(Duration::from_millis(10)).await;
+		}
+	})
+	.await
+	.expect("the going-away slot is let go");
+	assert_eq!(
+		controller
+			.ask("reboot", &Peer::default())
+			.expect("accepted")
+			.act(),
+		Act::Reboot
+	);
+	assert_eq!(
+		steps.lock().unwrap().clone(),
+		vec![Step::Ended, Step::Carried(Act::Reboot)],
+		"the act is carried out even though the answer never reached the client"
+	);
+}
+
+/// A stream whose writes never complete once the peer stops reading, as a bounded queue and a
+/// flow-controlled link do.
+struct Stalled<S> {
+	inner: S,
+	stalled: Arc<AtomicBool>,
+}
+
+impl<S: futures::AsyncRead + Unpin> futures::AsyncRead for Stalled<S> {
+	fn poll_read(
+		mut self: std::pin::Pin<&mut Self>,
+		cx: &mut std::task::Context<'_>,
+		buf: &mut [u8],
+	) -> std::task::Poll<std::io::Result<usize>> {
+		std::pin::Pin::new(&mut self.inner).poll_read(cx, buf)
+	}
+}
+
+impl<S: futures::AsyncWrite + Unpin> futures::AsyncWrite for Stalled<S> {
+	fn poll_write(
+		mut self: std::pin::Pin<&mut Self>,
+		cx: &mut std::task::Context<'_>,
+		buf: &[u8],
+	) -> std::task::Poll<std::io::Result<usize>> {
+		if self.stalled.load(Ordering::SeqCst) {
+			return std::task::Poll::Pending;
+		}
+		std::pin::Pin::new(&mut self.inner).poll_write(cx, buf)
+	}
+
+	fn poll_flush(
+		mut self: std::pin::Pin<&mut Self>,
+		cx: &mut std::task::Context<'_>,
+	) -> std::task::Poll<std::io::Result<()>> {
+		if self.stalled.load(Ordering::SeqCst) {
+			return std::task::Poll::Pending;
+		}
+		std::pin::Pin::new(&mut self.inner).poll_flush(cx)
+	}
+
+	fn poll_close(
+		mut self: std::pin::Pin<&mut Self>,
+		cx: &mut std::task::Context<'_>,
+	) -> std::task::Poll<std::io::Result<()>> {
+		std::pin::Pin::new(&mut self.inner).poll_close(cx)
+	}
+}
+
+/// An act accepted is carried out though the stream task is dropped while the acceptance is still
+/// being written, so a client that goes away mid-answer never loses the act it was promised (CTL,
+/// "Going away").
+#[tokio::test]
+async fn an_act_whose_stream_is_cancelled_mid_answer_is_still_carried_out() {
+	let (controller, steps) = controller(vec![Act::Reboot], false);
+	let stalled = Arc::new(AtomicBool::new(false));
+	let (client, device) = tokio::io::duplex(1 << 14);
+	let serving = {
+		let controller = controller.clone();
+		let mut device = Stalled {
+			inner: device.compat(),
+			stalled: stalled.clone(),
+		};
+		tokio::spawn(async move { serve(&mut device, &controller, &Peer::default()).await })
+	};
+	let mut client = client.compat();
+	let listed = read_message(&mut client)
+		.await
+		.unwrap()
+		.expect("the acts the device lists");
+	assert!(matches!(
+		read::<Message>(&listed),
+		Ok(Reading::Message(Message::Acts { .. }))
+	));
+
+	// The peer asks, and then never reads another byte.
+	stalled.store(true, Ordering::SeqCst);
+	let ask = Message::Act {
+		act: "reboot".to_owned(),
+	};
+	write_message(&mut client, &ask.to_json()).await.unwrap();
+	tokio::time::sleep(Duration::from_millis(100)).await;
+
+	// The client disconnects, dropping the whole of the future serving it.
+	serving.abort();
+	assert_eq!(
+		until(&steps, 2).await,
+		vec![Step::Ended, Step::Carried(Act::Reboot)],
+		"the act is carried out though the stream was cancelled mid-answer"
+	);
 }

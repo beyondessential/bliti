@@ -17,12 +17,15 @@ use walkdir::WalkDir;
 
 use self::network::{DEBS, Installer, Native, Status, carried, set_units, unset};
 use super::{IMAGES, blocking};
-use crate::provision::{
-	context::Context,
-	luks::Luks,
-	step::{Done, Step},
-	storage::{Storage, single_disk},
-	system::{link, open_root, read, replace_with_mode},
+use crate::{
+	bluetooth,
+	provision::{
+		context::Context,
+		luks::Luks,
+		step::{Done, Step},
+		storage::{Storage, single_disk},
+		system::{link, open_root, read, replace_with_mode},
+	},
 };
 
 mod network;
@@ -179,6 +182,10 @@ impl Step for Software {
 			}
 			install_packages(root, &debs, &*installer)?;
 			set_units(root, &*installer)?;
+			// spec: PDSK the step removes the disk's system's Bluetooth setting
+			bluetooth::Setting::under(root)
+				.forget()
+				.map_err(|err| format!("cannot turn the Iti's Bluetooth back on: {err}"))?;
 			let lacks = lacks(root, &files, &owned, &*installer);
 			if lacks.is_empty() {
 				Ok(())
@@ -296,7 +303,19 @@ fn lacks(
 		.chain(unenabled(root))
 		.chain(packages)
 		.chain(unset(root, installer))
+		.chain(bluetooth_held(root))
 		.collect()
+}
+
+/// What says the system at `root` holds a Bluetooth setting, if it does.
+fn bluetooth_held(root: &Path) -> Option<String> {
+	match bluetooth::Setting::under(root).held() {
+		Ok(false) => None,
+		Ok(true) => Some("the Iti keeps a Bluetooth setting".to_owned()),
+		Err(err) => Some(format!(
+			"cannot read whether the Iti keeps a Bluetooth setting: {err}"
+		)),
+	}
 }
 
 /// What the root filesystem at `root` lacks of `file`, if anything. A file at a path in `owned` need

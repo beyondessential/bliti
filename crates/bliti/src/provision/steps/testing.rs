@@ -10,8 +10,9 @@ use std::{
 use async_trait::async_trait;
 use bliti_core::provisioning::report::{Answer, StepReport};
 
-use crate::provision::{
-	Act, Provisioner, Snapshot, button::Line, fake::BUILT, step::Step, store::Store,
+use crate::{
+	button::Line,
+	provision::{Act, Provisioner, Snapshot, fake::BUILT, step::Step, store::Store},
 };
 
 /// A run holding one step, which a test drives.

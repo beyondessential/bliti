@@ -332,6 +332,33 @@ function createRealClient() {
 			}
 		},
 
+		// Open a Bluetooth stream (BLI-BTC): the acts that turn the device's Bluetooth off and on, and
+		// its answer to each asked for, as a Tamanu stream carries them.
+		async bluetooth({ onEvent, onClosed, onActivity }) {
+			if (!link.channel) throw new Error('Not connected to a device.')
+			const say = (text) => onActivity?.('out', text)
+			say('bluetooth')
+			const handle = await link.channel.bluetooth(
+				(json) => onEvent(JSON.parse(json)),
+				(why) => onClosed?.(why),
+			)
+			let closed = false
+			return {
+				act: (act) => {
+					if (closed) throw new Error('The Bluetooth stream has ended.')
+					say(`bluetooth-act  ${act}`)
+					handle.act(act)
+				},
+				close: () => {
+					if (closed) return
+					closed = true
+					say('end of the Bluetooth stream')
+					handle.close()
+					handle.free()
+				},
+			}
+		},
+
 		disconnect() {
 			link.disconnect()
 			feed = null
