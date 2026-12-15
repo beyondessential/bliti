@@ -26,5 +26,5 @@ The change is to `arn:aws:iam::143295493206:role/gha-tamanu-tools-upload`, made 
   }
   ```
 
-- [ ] Make sure the role's permissions allow `s3:PutObject` on `arn:aws:s3:::bes-ops-tools/bliti/*`. If they already grant the whole bucket, nothing needs adding. If the bucket uses SSE-KMS, add `kms:GenerateDataKey` on its key.
+- [x] Make sure the role's permissions allow `s3:PutObject` on `arn:aws:s3:::bes-ops-tools/bliti/*`. If they already grant the whole bucket, nothing needs adding. If the bucket uses SSE-KMS, add `kms:GenerateDataKey` on its key.
 - [ ] Run card P5's end-to-end release test case to confirm a release uploads.
