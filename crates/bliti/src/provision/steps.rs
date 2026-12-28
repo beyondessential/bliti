@@ -7,14 +7,16 @@ use bliti_core::provisioning::Suffix;
 
 use super::{
 	bootloader::Spi,
-	button::{self, Seen},
 	luks::{Cryptsetup, Luks},
 	name::Known,
 	step::Step,
 	storage::{Machine, Storage},
 	system::Dracut,
 };
-use crate::facts::{environment, i2c};
+use crate::{
+	button::{self, Seen},
+	facts::{environment, i2c},
+};
 
 pub mod bootloader;
 pub mod disk;

@@ -7,7 +7,8 @@ use std::{path::Path, sync::Arc};
 use async_trait::async_trait;
 use bliti_core::provisioning::report::DoneState;
 
-use super::{button::Seen, context::Context, name::Known, steps};
+use super::{context::Context, name::Known, steps};
+use crate::button::Seen;
 
 /// What a step says of whether the board already holds what it would produce (RUN, "Done-state").
 #[derive(Debug, Clone, PartialEq, Eq)]

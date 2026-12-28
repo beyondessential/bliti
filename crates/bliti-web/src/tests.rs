@@ -69,6 +69,49 @@ fn the_power_messages_are_described_as_the_wire_names_them() {
 	}
 }
 
+/// The Bluetooth stream's messages reach the application as the wire names them, and its act is sent
+/// with the selector critical (BTC).
+#[test]
+fn the_bluetooth_messages_are_described_as_the_wire_names_them() {
+	for (message, expected) in [
+		(
+			Message::BluetoothActs {
+				acts: vec!["turn-off".to_owned(), "turn-on".to_owned()],
+			},
+			serde_json::json!({"type": "bluetooth-acts", "acts": ["turn-off", "turn-on"]}),
+		),
+		(
+			Message::BluetoothAccepted,
+			serde_json::json!({"type": "bluetooth-accepted"}),
+		),
+		(
+			Message::GoingAway {
+				act: "bluetooth-off".to_owned(),
+				cause: "window-ended".to_owned(),
+			},
+			serde_json::json!({"type": "going-away", "act": "bluetooth-off", "cause": "window-ended"}),
+		),
+	] {
+		let (described, fault) = describe(&message.to_json());
+		assert_eq!(fault, None);
+		let described: serde_json::Value = serde_json::from_str(&described).unwrap();
+		assert_eq!(
+			described,
+			serde_json::json!({"kind": "message", "message": expected})
+		);
+	}
+	assert_eq!(
+		String::from_utf8(
+			Message::BluetoothAct {
+				act: "turn-off".to_owned()
+			}
+			.to_json()
+		)
+		.unwrap(),
+		r#"{"ACT":"turn-off","type":"bluetooth-act"}"#
+	);
+}
+
 /// `end-of-batch` reaches the application as the wire names it, which is when it applies what the
 /// feed sent since the last one (NFO).
 #[test]

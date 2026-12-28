@@ -88,8 +88,16 @@ impl Facts {
 
 	/// Milliseconds since the device booted. Boot-relative because a device in the field may have no
 	/// set clock; meaningful only against other times from the same device (NFO).
+	///
+	/// A reading that cannot be taken stamps as 0, which a fact stamp can live with. Anything judging
+	/// a deadline by it reads [`Facts::since_boot_read`] instead.
 	pub fn since_boot() -> u64 {
-		uptime().map_or(0, |up| (up.as_secs_f64() * 1000.0) as u64)
+		Self::since_boot_read().unwrap_or(0)
+	}
+
+	/// Milliseconds since the device booted, and nothing where that cannot be read.
+	pub fn since_boot_read() -> Option<u64> {
+		uptime().map(|up| (up.as_secs_f64() * 1000.0) as u64)
 	}
 
 	/// How the device is doing, as of now.

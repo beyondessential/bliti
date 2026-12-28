@@ -41,6 +41,7 @@ export const facts = (now) => [
 	fact('tamanu-state', 'running'),
 	fact('tamanu-web-version', '0.0.0-fake'),
 	fact('tamanu-facility-server-version', '0.0.0-fake'),
+	fact('bluetooth', 'on'),
 	fact('memory-total', 8_589_934_592, 'quantity', {}),
 	fact('filesystem-total', 127_000_000_000, 'quantity', { filesystem: { mount: '/', device: '/dev/mmcblk0p2' } }),
 	fact('last-boot', new Date(now - 3 * 3_600_000).toISOString(), 'datetime'),
@@ -138,3 +139,4 @@ export const NETCHECK = {
 export const POWER_ACTS = ['restart', 'reboot', 'power-off']
 export const TAILSCALE_ACTS = ['turn-off', 'log-out', 'netcheck', 'ping']
 export const TAMANU_ACTS = ['restart']
+export const BLUETOOTH_ACTS = ['turn-off']

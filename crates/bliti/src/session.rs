@@ -11,8 +11,9 @@
 //! handed to the configuration session of [`crate::network::session`], one whose client sends
 //! `power` to the power stream of [`crate::power`], and one whose client sends `curve` to the curve
 //! stream of [`crate::battery`], and one whose client sends `tailscale` to the Tailscale stream of
-//! [`crate::tailscale`], and one whose client sends `tamanu` to the Tamanu stream of
-//! [`crate::tamanu`]. Beyond that it never answers a message on the wire: one it does not
+//! [`crate::tailscale`], one whose client sends `tamanu` to the Tamanu stream of
+//! [`crate::tamanu`], and one whose client sends `bluetooth` to the Bluetooth stream of
+//! [`crate::bluetooth`]. Beyond that it never answers a message on the wire: one it does not
 //! recognise is passed over, one carrying something critical it does not know is refused, one it
 //! knows but has nothing to do about is a no-op, and one that breaks the protocol closes the stream
 //! it arrived on.
@@ -40,6 +41,7 @@ use tracing::Instrument;
 
 use crate::{
 	battery,
+	bluetooth::{self, Bluetooth},
 	facts::{self, Supply, case::Case},
 	network::{self, session::Configurator},
 	power::{self, Controller, SessionGuard},
@@ -107,6 +109,7 @@ pub async fn run<S>(
 	tailscale: Tailscale,
 	tamanu: Tamanu,
 	case: Case,
+	bluetooth: Bluetooth,
 ) -> Result<(), SessionError>
 where
 	S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -148,6 +151,7 @@ where
 		&tailscale,
 		&tamanu,
 		&case,
+		&bluetooth,
 		&mut held,
 	)
 	.await;
@@ -180,6 +184,7 @@ async fn converse(
 	tailscale: &Tailscale,
 	tamanu: &Tamanu,
 	case: &Case,
+	bluetooth: &Bluetooth,
 	held: &mut SessionGuard,
 ) -> Result<(), SessionError> {
 	let served: Served = Arc::new(Mutex::new(HashSet::new()));
@@ -215,6 +220,7 @@ async fn converse(
 		let tamanu = tamanu.clone();
 		let supply = supply.clone();
 		let case = case.clone();
+		let bluetooth = bluetooth.clone();
 		tasks.spawn(
 			async move {
 				let mut feed = feed;
@@ -227,6 +233,7 @@ async fn converse(
 					&tamanu,
 					&supply,
 					&case,
+					&bluetooth,
 				)
 				.await
 				{
@@ -261,6 +268,7 @@ async fn converse(
 			tailscale: tailscale.clone(),
 			tamanu: tamanu.clone(),
 			case: case.clone(),
+			bluetooth: bluetooth.clone(),
 			peer: peer.clone(),
 		};
 		tasks.spawn(
@@ -293,6 +301,7 @@ struct Context {
 	tailscale: Tailscale,
 	tamanu: Tamanu,
 	case: Case,
+	bluetooth: Bluetooth,
 	peer: Peer,
 }
 
@@ -311,6 +320,7 @@ where
 		tailscale,
 		tamanu,
 		case,
+		bluetooth,
 		peer,
 	} = context;
 	loop {
@@ -333,7 +343,7 @@ where
 			Ok(Reading::Message(Message::Subscribe { topic })) if topic == DEFAULT_TOPIC => {
 				tracing::info!(%topic, "serving a subscription");
 				return serve_default(
-					stream, sampler, served, controller, tailscale, tamanu, supply, case,
+					stream, sampler, served, controller, tailscale, tamanu, supply, case, bluetooth,
 				)
 				.await;
 			}
@@ -375,6 +385,14 @@ where
 				// no-op rather than a fault.
 				tracing::debug!("a Tamanu act outside a Tamanu stream; nothing to do");
 			}
+			Ok(Reading::Message(Message::Bluetooth)) => {
+				return bluetooth::serve(stream, bluetooth, peer).await;
+			}
+			Ok(Reading::Message(Message::BluetoothAct { .. })) => {
+				// An act on a stream that opened no Bluetooth stream. Nothing to act on, which MSG
+				// makes a no-op rather than a fault.
+				tracing::debug!("a Bluetooth act outside a Bluetooth stream; nothing to do");
+			}
 			Ok(Reading::Message(Message::Provision | Message::ProvisionAct { .. })) => {
 				// A device outside provisioning mode serves no provisioning stream (PRV). Nothing to
 				// act on, which MSG makes a no-op rather than a fault.
@@ -415,6 +433,8 @@ where
 				| Message::TamanuActs { .. }
 				| Message::TamanuAccepted
 				| Message::TamanuFailed { .. }
+				| Message::BluetoothActs { .. }
+				| Message::BluetoothAccepted
 				| Message::ProvisionState { .. }
 				| Message::ProvisionAccepted,
 			)) => {
@@ -453,6 +473,7 @@ async fn serve_default<S>(
 	tamanu: &Tamanu,
 	supply: &Supply,
 	case: &Case,
+	bluetooth: &Bluetooth,
 ) -> Result<(), SessionError>
 where
 	S: AsyncRead + AsyncWrite + Unpin,
@@ -467,7 +488,7 @@ where
 	// The facts first, so the header and the shapes a reading is drawn against are present, then the
 	// current readings, so every tile fills at once rather than over the next few seconds. Together
 	// they are the first batch: everything the device holds (NFO).
-	let mut last_facts = facts_now(tailscale, tamanu, supply, case);
+	let mut last_facts = facts_now(tailscale, tamanu, supply, case, bluetooth);
 	let (sampled_facts, readings): (Vec<Message>, Vec<Message>) = sampler
 		.current()
 		.into_iter()
@@ -487,8 +508,10 @@ where
 	let mut live = sampler.live();
 	let mut facts_poll = tokio::time::interval(FACTS_POLL);
 	facts_poll.tick().await;
-	// The case is watched rather than polled, so its moving goes out at once (NFO).
+	// The case and Bluetooth are watched rather than polled, so a change in either goes out at once
+	// (NFO).
 	let mut case_changes = case.changes();
+	let mut bluetooth_changes = bluetooth.changes();
 
 	// The client closing its sending side is the unsubscribe, read as end of stream. A half-close
 	// leaves this end's write side open, so it must be read for: a device watching only for a failed
@@ -534,8 +557,8 @@ where
 				Err(tokio::sync::broadcast::error::RecvError::Closed) => return Ok(()),
 			},
 
-			() = facts_due(&mut facts_poll, &mut case_changes) => {
-				let current = facts_now(tailscale, tamanu, supply, case);
+			() = facts_due(&mut facts_poll, &mut case_changes, &mut bluetooth_changes) => {
+				let current = facts_now(tailscale, tamanu, supply, case, bluetooth);
 				if !same_facts(&current, &last_facts) {
 					tracing::info!("what the device reports about itself changed");
 					let batch = changed_facts(&last_facts, &current, now());
@@ -549,11 +572,17 @@ where
 	}
 }
 
-/// Resolve when the facts are due a look: at the next poll, or as soon as the case moves.
-async fn facts_due(poll: &mut tokio::time::Interval, case: &mut facts::case::Changes) {
+/// Resolve when the facts are due a look: at the next poll, or as soon as the case moves or
+/// Bluetooth changes.
+async fn facts_due(
+	poll: &mut tokio::time::Interval,
+	case: &mut facts::case::Changes,
+	bluetooth: &mut tokio::sync::watch::Receiver<bluetooth::State>,
+) {
 	tokio::select! {
 		_ = poll.tick() => {}
 		() = case.next() => {}
+		Ok(()) = bluetooth.changed() => {}
 	}
 }
 
@@ -596,10 +625,17 @@ async fn write_batch<W: AsyncWrite + Unpin>(
 }
 
 /// The facts the device reports now: what it reads off the system (NFO).
-fn facts_now(tailscale: &Tailscale, tamanu: &Tamanu, supply: &Supply, case: &Case) -> Vec<Entry> {
+fn facts_now(
+	tailscale: &Tailscale,
+	tamanu: &Tamanu,
+	supply: &Supply,
+	case: &Case,
+	bluetooth: &Bluetooth,
+) -> Vec<Entry> {
 	let at = now();
 	let mut facts = facts::facts(at, supply);
 	facts.extend(case.entries(at));
+	facts.extend(bluetooth.entries(at));
 	facts.extend(facts::tailscale::entries(
 		at,
 		tailscale.observed().as_ref(),

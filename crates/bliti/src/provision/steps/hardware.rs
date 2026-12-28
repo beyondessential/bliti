@@ -10,9 +10,9 @@ use tokio::time::timeout;
 use self::place::{Air, place};
 use super::blocking;
 use crate::{
+	button::{Line, Seen, pressed_and_released},
 	facts::product::Version,
 	provision::{
-		button::{Line, Seen, pressed_and_released},
 		context::Context,
 		step::{Done, Step},
 	},

@@ -13,7 +13,6 @@
 pub const SOCKET: &str = "/run/bliti/provision.sock";
 
 pub mod bootloader;
-pub mod button;
 #[cfg(unix)]
 pub mod console;
 pub mod context;

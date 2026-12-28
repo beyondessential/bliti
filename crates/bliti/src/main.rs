@@ -12,6 +12,8 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 
 mod battery;
+mod bluetooth;
+mod button;
 mod carrier;
 mod facts;
 mod gatt;

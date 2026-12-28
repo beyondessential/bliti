@@ -271,6 +271,10 @@ impl Open {
 			| Message::TamanuAct { .. }
 			| Message::TamanuAccepted
 			| Message::TamanuFailed { .. }
+			| Message::Bluetooth
+			| Message::BluetoothActs { .. }
+			| Message::BluetoothAct { .. }
+			| Message::BluetoothAccepted
 			| Message::Provision
 			| Message::ProvisionState { .. }
 			| Message::ProvisionAct { .. }

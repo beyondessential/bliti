@@ -379,7 +379,7 @@ mod tests {
 			}
 			if self.taken.replace(true) {
 				return Err(NotBegun::AlreadyGoing(Going {
-					act: Act::PowerOff,
+					act: Act::PowerOff.into(),
 					cause: Cause::LowBattery,
 				}));
 			}

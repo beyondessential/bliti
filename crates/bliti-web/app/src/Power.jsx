@@ -1,9 +1,10 @@
-// The power and battery screen of CSCR: the acts of CTL the device offers, its batteries as the
-// facts and readings of NFO give them, and its battery curve (CRV), each act, import and reset
-// confirmed before it is asked for.
+// The power and battery screen of CSCR: the acts of CTL the device offers, turning its Bluetooth off
+// and on (BTC), its batteries as the facts and readings of NFO give them, and its battery curve
+// (CRV), each act, import and reset confirmed before it is asked for, but turning Bluetooth on.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { useActs } from './acts.js'
 import { face } from './Face.jsx'
 import {
 	BUILT_IN,
@@ -11,12 +12,14 @@ import {
 	formatDuration,
 	groupByName,
 	identityKey,
+	isOffAir,
 	labelOf,
 	partnerOf,
 	reasonOf,
 	scaleOf,
 	tone,
 } from './readings.js'
+import { BLUETOOTH_ACTS } from './services.js'
 
 /// The acts this build knows, in the order it offers them, and what it calls each (CSCR).
 export const ACTS = [
@@ -45,6 +48,9 @@ export const ACTS = [
 		danger: true,
 	},
 ]
+
+/// What the confirmation of a reboot says instead while the device's Bluetooth is off (CSCR).
+const REBOOT_OFF_AIR = 'The Iti goes off the air until someone presses the USER button inside it again.'
 
 export default function Power({ client, entries, onActivity, onEvent, onAccepted }) {
 	// The acts the device listed that this build knows, or null until it has listed them. A device older
@@ -108,52 +114,101 @@ export default function Power({ client, entries, onActivity, onEvent, onAccepted
 		}
 	}
 
-	const offered = acts ?? []
+	// A reboot ends the window a device whose Bluetooth is off is reached in (CSCR).
+	const offAir = isOffAir(entries)
+	const offered = (acts ?? []).map((each) =>
+		each.act === 'reboot' && offAir ? { ...each, warning: REBOOT_OFF_AIR } : each,
+	)
 
 	return (
 		<>
-			{offered.length > 0 && (
-				<section>
-					<h2>Power</h2>
-					<ul className="acts">
-						{offered.map((each) => (
-							<li key={each.act} className={each.act === confirming ? 'asking' : undefined}>
-								<div>
-									<span className="name">{each.name}</span>
-									<span className="muted">{each.hint}</span>
-								</div>
-								{each.act === confirming ? (
-									<div className="bar-state" role="alertdialog" aria-label={each.question}>
-										<p>
-											<strong>{each.question}</strong>
-										</p>
-										{each.warning && <p>{each.warning}</p>}
-										<div className="row fill">
-											<button className={each.danger ? 'danger-fill' : undefined} onClick={() => ask(each.act)}>
-												{each.button}
-											</button>
-											<button className="secondary" onClick={() => setConfirming(null)}>
-												Cancel
-											</button>
-										</div>
-									</div>
-								) : (
-									<button
-										className={`secondary${each.danger ? ' danger' : ''}`}
-										onClick={() => setConfirming(each.act)}
-										disabled={asking !== null}
-									>
-										{each.button}
-									</button>
-								)}
-							</li>
-						))}
-					</ul>
-					{refused && <p className="why reason">{refused}</p>}
-				</section>
-			)}
+			<Acts
+				title="Power"
+				offered={offered}
+				confirming={confirming}
+				onConfirm={setConfirming}
+				onAsk={ask}
+				busy={asking !== null}
+				refused={refused}
+			/>
+			<Bluetooth client={client} onActivity={onActivity} onEvent={onEvent} onAccepted={onAccepted} />
 			<Battery client={client} entries={entries} onActivity={onActivity} onEvent={onEvent} />
 		</>
+	)
+}
+
+/// A section of acts, each a row with its button, confirmed beneath its row in place of the button
+/// where it carries a question, with the other acts in view. Left out where none is offered (CSCR).
+function Acts({ title, offered, confirming, onConfirm, onAsk, busy, refused }) {
+	if (offered.length === 0) return null
+	return (
+		<section>
+			<h2>{title}</h2>
+			<ul className="acts">
+				{offered.map((each) => (
+					<li key={each.act} className={each.act === confirming ? 'asking' : undefined}>
+						<div>
+							<span className="name">{each.name}</span>
+							<span className="muted">{each.hint}</span>
+						</div>
+						{each.act === confirming ? (
+							<div className="bar-state" role="alertdialog" aria-label={each.question}>
+								<p>
+									<strong>{each.question}</strong>
+								</p>
+								{each.warning && <p>{each.warning}</p>}
+								<div className="row fill">
+									<button className={each.danger ? 'danger-fill' : undefined} onClick={() => onAsk(each.act)}>
+										{each.button}
+									</button>
+									<button className="secondary" onClick={() => onConfirm(null)}>
+										Cancel
+									</button>
+								</div>
+							</div>
+						) : (
+							<button
+								className={`secondary${each.danger ? ' danger' : ''}`}
+								onClick={() => (each.question ? onConfirm(each.act) : onAsk(each.act))}
+								disabled={busy}
+							>
+								{each.button}
+							</button>
+						)}
+					</li>
+				))}
+			</ul>
+			{refused && <p className="why reason">{refused}</p>}
+		</section>
+	)
+}
+
+/// The Bluetooth section: the acts the device lists on its Bluetooth stream, open as long as the screen
+/// is. Turning off, once accepted, is the device going away (CSCR, WEB).
+function Bluetooth({ client, onActivity, onEvent, onAccepted }) {
+	const stream = useActs(client, 'bluetooth', 0, {
+		onActivity,
+		onEvent,
+		onAccepted: (act) => act === 'turn-off' && onAccepted?.('bluetooth-off'),
+		// A Bluetooth act is answered by its acceptance and nothing more (BTC).
+		acceptedIsFinal: true,
+	})
+	const [confirming, setConfirming] = useState(null)
+	const offered = BLUETOOTH_ACTS.filter((each) => stream.acts?.includes(each.act))
+
+	return (
+		<Acts
+			title="Bluetooth"
+			offered={offered}
+			confirming={confirming}
+			onConfirm={setConfirming}
+			onAsk={(act) => {
+				setConfirming(null)
+				stream.ask(act)
+			}}
+			busy={stream.asking !== null}
+			refused={stream.reason?.text}
+		/>
 	)
 }
 

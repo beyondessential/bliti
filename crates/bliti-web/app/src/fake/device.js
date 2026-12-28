@@ -10,6 +10,7 @@ import { CLIENT_NAME, CLIENT_VERSION } from '../link.js'
 import { tailscaleActSaid } from '../services.js'
 import { FAKE_SUFFIX } from './name.js'
 import {
+	BLUETOOTH_ACTS,
 	CAPABILITIES,
 	CURVES,
 	DOCUMENT,
@@ -256,6 +257,22 @@ export function createFakeClient() {
 			return {
 				act: (act) => tamanu.send(`tamanu-act  ${act}`, { act }),
 				close: () => tamanu.close('end of the Tamanu stream'),
+			}
+		},
+
+		async bluetooth(handlers) {
+			const bluetooth = stream(handlers, {
+				first: 'bluetooth',
+				ended: 'Bluetooth stream',
+				answer: (sent, emit) => {
+					if (!sent) return emit({ type: 'bluetooth-acts', acts: BLUETOOTH_ACTS })
+					emit({ type: 'bluetooth-accepted' })
+					goAway('bluetooth-off')
+				},
+			})
+			return {
+				act: (act) => bluetooth.send(`bluetooth-act  ${act}`, { act }),
+				close: () => bluetooth.close('end of the Bluetooth stream'),
 			}
 		},
 

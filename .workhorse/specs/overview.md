@@ -112,7 +112,7 @@ Defined in [PRV](provisioning/overview.md).
 
 ### USER button
 
-The button on a device's board that puts it on the air in provisioning mode.
+The button on a device's board that puts it on the air in provisioning mode, and for a while when its Bluetooth is off, as [BTC](control/bluetooth.md) specifies.
 Defined in [PRV](provisioning/overview.md).
 
 ### Run

@@ -123,3 +123,24 @@ export function tailscaleActSaid(act, { method, name, peer } = {}) {
 	const members = [method && `method ${method}`, name && `name ${name}`, peer && `peer ${peer}`].filter(Boolean)
 	return `tailscale-act  ${[act, ...members].join(', ')}`
 }
+
+/// The Bluetooth acts this build knows, in the order it offers them, and what it calls each. Turning
+/// on is asked for without a confirmation (CSCR).
+export const BLUETOOTH_ACTS = [
+	{
+		act: 'turn-off',
+		name: 'Turn Bluetooth off',
+		hint: 'Turning it back on needs the USER button.',
+		button: 'Turn off',
+		question: 'Turn Bluetooth off?',
+		warning:
+			'Every connection to the Iti ends. It stays off the air until someone presses the USER button inside it and turns Bluetooth on within ten minutes.',
+		danger: true,
+	},
+	{
+		act: 'turn-on',
+		name: 'Turn Bluetooth on',
+		hint: 'Keeps the Iti on the air.',
+		button: 'Turn on',
+	},
+]

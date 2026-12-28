@@ -28,8 +28,11 @@ RestartSec=10s
 # Runs as root: the board ID sources are root-readable only (the Pi's
 # device-tree serial and its one-time-programmable memory), and the cache it
 # writes holds the device's own secret. Creates /var/lib/bliti, which is where
-# that cache lives by default.
+# that cache lives by default. Root-only, as /run/bliti is: whether the device
+# has been taken off the air is kept there, and is nobody else's to read, not
+# even by its mtime.
 StateDirectory=bliti
+StateDirectoryMode=0700
 
 # Creates /run/bliti, where the daemon listens for `bliti battery-curve` on
 # battery.sock. Root-only, as the socket is, so it is never reachable by anyone

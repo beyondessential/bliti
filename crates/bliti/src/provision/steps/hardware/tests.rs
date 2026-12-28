@@ -4,11 +4,9 @@ use bliti_core::provisioning::report::{DoneState, StepState};
 
 use super::*;
 use crate::{
+	button::{self, Button as _},
 	facts::i2c,
-	provision::{
-		button::{self, Button as _},
-		steps::testing::{Rig, Switch, open},
-	},
+	provision::steps::testing::{Rig, Switch, open},
 };
 
 /// Chips and a TPM that answer as scripted, and note what was read.
