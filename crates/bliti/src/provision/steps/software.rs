@@ -221,7 +221,8 @@ fn software(tree: &Path) -> Result<Arc<[File]>, String> {
 			.metadata()
 			.map_err(|err| cannot(&err))?
 			.permissions()
-			.mode() & 0o7777;
+			.mode()
+			& 0o7777;
 		let content = fs::read(entry.path()).map_err(|err| cannot(&err))?;
 		files.push(File {
 			path,
