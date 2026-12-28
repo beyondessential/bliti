@@ -1,0 +1,29 @@
+name: Specs
+on:
+  push:
+    branches: [main]
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  references:
+    name: Spec references
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # `workhorse-local specs check`, from the archive Workhorse publishes for CI. The archive
+      # follows Workhorse's releases, so its digest is fetched with it rather than pinned here.
+      - name: Check spec ids, links and citations
+        run: |
+          archive=$(mktemp -d)
+          curl -fsSL -o "$archive/workhorse-ci.zip" https://workhorse.bes.au/api/local-mode/ci-archive
+          curl -fsSL -o "$archive/workhorse-ci.zip.sha256" https://workhorse.bes.au/api/local-mode/ci-archive/sha256
+          (cd "$archive" && sha256sum -c workhorse-ci.zip.sha256)
+          unzip -q "$archive/workhorse-ci.zip" -d "$archive/workhorse"
+          node "$archive/workhorse/scripts/local-cli.mjs" specs check

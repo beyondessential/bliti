@@ -101,7 +101,8 @@ mod tests {
 			let in_window = sent[i..]
 				.iter()
 				.take_while(|at| at.duration_since(*from) < Duration::from_secs(1))
-				.count() * CHUNK;
+				.count()
+				* CHUNK;
 			assert!(
 				in_window <= ceiling,
 				"{in_window} bytes went out in one second, over the {ceiling} allowed"

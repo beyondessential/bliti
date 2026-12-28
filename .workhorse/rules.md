@@ -21,6 +21,9 @@ Write a prohibition as MUST NOT, SHOULD NOT and so on, rather than as a positive
 Specs reference each other with markdown links under the target's id, e.g. `[BAK](backup.md)`.
 Code references the spec it implements with an inline `// spec: BAK` comment, as described in `spec-format.md`.
 
+CI fails on a link or a code reference that leads nowhere.
+After rewording, moving or removing a heading or a spec, run `workhorse-local specs check` and correct what it lists.
+
 ## What, not how
 
 - Describe **what** the system requires, not **how** the code achieves it.
