@@ -127,7 +127,7 @@ jobs:
         with:
           name: bliti-deb
           path: target/release
-      - uses: aws-actions/configure-aws-credentials@v6.3.2
+      - uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           role-to-assume: ${{ env.UPLOAD_ROLE }}
           role-session-name: GHA@bliti=Release
